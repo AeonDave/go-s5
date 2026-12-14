@@ -10,6 +10,7 @@ import (
 	"fmt"
 	"net"
 	"slices"
+	"sync"
 	"time"
 
 	"github.com/AeonDave/go-s5/client/internal/logging"
@@ -40,6 +41,8 @@ type Client struct {
 	logger           logging.Logger
 	udpKeepAliveIntv time.Duration
 	udpKeepAliveData []byte
+	pipelineProbe    time.Duration
+	pipelining       sync.Map // chainKey -> bool: pipelining completed, or only a plain handshake did
 }
 
 // New creates a new Client.
@@ -67,6 +70,36 @@ func WithIOTimeout(d time.Duration) Option { return func(c *Client) { c.ioTimeou
 // prefers User/Pass when credentials are provided, otherwise NoAuth.
 func WithMethods(methods []byte) Option {
 	return func(c *Client) { c.methods = append([]byte(nil), methods...) }
+}
+
+// WithPipelining makes DialChain, and so Dialer, send each proxy its greeting,
+// credentials and CONNECT in a single write instead of waiting for the reply
+// to each: one round trip per proxy rather than two, or three with
+// credentials.
+//
+// Proxies that read one message at a time and drop what arrived with it stay
+// usable. Until a chain has completed a pipelined handshake, each reply gets
+// at most probe (or the client's own timeout, if shorter). After silence or a
+// malformed reply the chain is dialed again the plain way, and if that works
+// the client stops pipelining to it. A refusal the proxy states (bad
+// credentials, an unreachable target) is final and causes no second attempt.
+// A chain that has completed a pipelined handshake gets the usual timeouts
+// and no second attempt; if it then fails without a refusal, the next dial
+// probes it again.
+//
+// probe must exceed the time proxies need to reach a target; one or two
+// seconds suits most. If the first connection through a chain takes longer,
+// it is abandoned and repeated, so the target may see a connection opened
+// and dropped, and that chain is no longer pipelined.
+//
+// A pipelined greeting offers a single method: user/pass when the hop has
+// credentials, none otherwise. The credentials therefore leave before the
+// proxy has asked for them; a proxy that wants none turns the greeting down
+// and is dialed again the plain way. The option has no effect together with
+// WithMethods, on dials without a target (BIND, UDP), or when probe is not
+// positive.
+func WithPipelining(probe time.Duration) Option {
+	return func(c *Client) { c.pipelineProbe = probe }
 }
 
 // WithUDPLocalAddr binds the UDP ASSOCIATE socket to a specific local address

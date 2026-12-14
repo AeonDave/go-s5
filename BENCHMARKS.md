@@ -73,6 +73,25 @@ armon/go-socks5 has no UDP ASSOCIATE.
   every non-spliced tunnel holds two 32 KiB buffers while idle; txthinking,
   with smaller buffers, holds a quarter of the memory.
 
+## Client handshake over a slow link
+
+`BenchmarkDialLatency` opens a tunnel with credentials through a proxy placed
+20 ms away (40 ms per round trip) by a delaying forwarder.
+
+| Client | Windows | Linux | Round trips |
+|:---|---:|---:|---:|
+| Plain handshake | 124.9 ms | 123.2 ms | 3 |
+| `WithPipelining` | 42.3 ms | 41.3 ms | 1 |
+
+The forwarder delays data, not the TCP connection to the proxy, which adds
+one more round trip to both rows on a real link. Without credentials the
+plain handshake takes two round trips.
+
+Pipelining was also tried against each server above and against microsocks
+`add78bb`. The five Go servers completed it. microsocks, with and without
+authentication, dropped the early messages: the first dial fell back to the
+plain handshake after the probe window, later dials went plain directly.
+
 ## Limits
 
 Client, proxy and backend share one process, its CPUs and its garbage

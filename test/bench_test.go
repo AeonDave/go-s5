@@ -16,6 +16,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/AeonDave/go-s5/auth"
 	client "github.com/AeonDave/go-s5/client"
 	"github.com/AeonDave/go-s5/protocol"
 	server "github.com/AeonDave/go-s5/server"
@@ -246,5 +247,113 @@ func BenchmarkUDPRelayRoundTrip(b *testing.B) {
 		if _, _, _, err := assoc.ReadFrom(buf); err != nil {
 			b.Fatal(err)
 		}
+	}
+}
+
+// delayLink forwards TCP to upstream, delivering every chunk oneWay after it
+// was read: a stand-in for the distance between a client and its proxy.
+func delayLink(tb testing.TB, upstream string, oneWay time.Duration) string {
+	tb.Helper()
+	ln, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		tb.Fatal(err)
+	}
+	tb.Cleanup(func() { _ = ln.Close() })
+	type chunk struct {
+		due  time.Time
+		data []byte
+	}
+	forward := func(dst, src net.Conn) {
+		queue := make(chan chunk, 64)
+		go func() {
+			defer close(queue)
+			for {
+				buf := make([]byte, 4096)
+				n, err := src.Read(buf)
+				if n > 0 {
+					queue <- chunk{time.Now().Add(oneWay), buf[:n]}
+				}
+				if err != nil {
+					return
+				}
+			}
+		}()
+		for c := range queue {
+			time.Sleep(time.Until(c.due))
+			if _, err := dst.Write(c.data); err != nil {
+				break
+			}
+		}
+		_ = dst.Close()
+		_ = src.Close()
+		for range queue { // release the reader
+		}
+	}
+	go func() {
+		for {
+			near, err := ln.Accept()
+			if err != nil {
+				return
+			}
+			far, err := net.Dial("tcp", upstream)
+			if err != nil {
+				_ = near.Close()
+				continue
+			}
+			go forward(far, near)
+			go forward(near, far)
+		}
+	}()
+	return ln.Addr().String()
+}
+
+// BenchmarkDialLatency measures what a tunnel costs to open when the proxy is
+// 20 ms away (40 ms per round trip), with the plain handshake and with
+// WithPipelining. The target is next to the proxy.
+func BenchmarkDialLatency(b *testing.B) {
+	const oneWay = 20 * time.Millisecond
+	backend, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		b.Fatal(err)
+	}
+	defer func() { _ = backend.Close() }()
+	go func() {
+		for {
+			c, err := backend.Accept()
+			if err != nil {
+				return
+			}
+			_ = c.Close()
+		}
+	}()
+	srv := server.New(server.WithCredential(auth.StaticCredentials{"user": "password"}))
+	ln, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		b.Fatal(err)
+	}
+	served := make(chan struct{})
+	go func() { defer close(served); _ = srv.Serve(ln) }()
+	defer func() { _ = srv.Close(); <-served }()
+
+	chain := []client.Hop{{
+		Address: delayLink(b, ln.Addr().String(), oneWay),
+		Creds:   &client.Credentials{Username: "user", Password: "password"},
+	}}
+	for _, mode := range []struct {
+		name string
+		cli  *client.Client
+	}{
+		{"plain", client.New()},
+		{"pipelined", client.New(client.WithPipelining(time.Second))},
+	} {
+		b.Run(mode.name, func(b *testing.B) {
+			for b.Loop() {
+				conn, err := mode.cli.DialChain(context.Background(), chain, backend.Addr().String(), 0)
+				if err != nil {
+					b.Fatal(err)
+				}
+				_ = conn.Close()
+			}
+		})
 	}
 }

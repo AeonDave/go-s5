@@ -6,14 +6,14 @@ SOCKS5 client and server for Go. Open TCP tunnels with **CONNECT**, accept
 inbound connections with **BIND**, or relay datagrams with **UDP ASSOCIATE**.
 Use the packages in your application or run the included `s5` CLI.
 
-[Quick start](#quick-start) · [CLI](#cli) · [Benchmarks](BENCHMARKS.md) · [Security](SECURITY.md) · [MIT license](LICENSE)
+[Quick start](#quick-start) · [CLI](#cli) · [Benchmarks](BENCHMARKS.md) · [Changelog](CHANGELOG.md) · [Security](SECURITY.md) · [MIT license](LICENSE)
 
 ## Install
 
 Requires **Go 1.25 or later**. From your Go module:
 
 ```sh
-go get github.com/AeonDave/go-s5/server github.com/AeonDave/go-s5/client
+go get github.com/AeonDave/go-s5@latest
 ```
 
 ## Quick start
@@ -82,6 +82,17 @@ Pass several URLs to `NewDialer` for a multi-hop chain, and set
 UDP association that closes together with its control connection. UDP works
 through a single proxy only: SOCKS5 carries datagrams outside the TCP chain.
 
+Each proxy normally costs two round trips before data flows, three with
+credentials. `client.WithPipelining` sends everything in one:
+
+```go
+dialer.Client = client.New(client.WithPipelining(2 * time.Second))
+```
+
+A proxy that loses the early messages (microsocks does) is detected on the
+first dial and handled with the plain handshake from then on, at the cost of
+that one wait.
+
 For BIND, or to drive each protocol step yourself, use `DialChain` with an
 empty target and call `BindStart` / `BindWait` or `UDPAssociate` on the
 negotiated connection.
@@ -119,48 +130,15 @@ If the deadline expires, call `Close()` to cancel the remaining work.
 
 ## Benchmarks
 
-Against four other Go SOCKS5 servers on the same host, same client, Go
-1.27.1, Linux loopback. Medians; `direct` is the workload without a proxy.
+Measured against things-go, armon, txthinking and wzshiming with one shared
+client: TCP throughput is a tie within the measurement spread, go-s5 is about
+10% slower at tunnel setup on Linux, and ahead on UDP under load and on
+memory per tunnel. With `WithPipelining`, opening a tunnel through a proxy
+20 ms away drops from 124 ms to 42 ms.
 
-| Workload | direct | go-s5 | things-go | armon | txthinking | wzshiming |
-|:---|---:|---:|---:|---:|---:|---:|
-| Tunnel setup, µs | 209 | 536 | 490 | 486 | 479 | 605 |
-| TCP download, MiB/s | 3,144 | 4,078 | 4,239 | 4,153 | 209 | 3,637 |
-| UDP stream, µs per datagram | 6.30 | 7.18 | 7.61 | n/a | 27.9 | 13.9 |
-| UDP flood, lost | 0% | 14% | 27% | n/a | 52% | 28% |
-| Idle tunnel, goroutines | 1 | 3 | 4 | 4 | 3 | 4 |
+[Results, limits and reproduction →](BENCHMARKS.md)
 
-TCP throughput is a tie within the measurement spread; go-s5 is about 10%
-slower at tunnel setup and ahead on UDP under load.
+## Upgrading
 
-[Windows results, spread, limits and reproduction →](BENCHMARKS.md)
-
-<details>
-<summary>Upgrading from earlier versions</summary>
-
-- Import `client/tcp` and `client/udp` directly for helper types and options.
-  The root client package no longer re-exports them.
-- Use `WithBindIP` for both BIND and UDP. Remove `WithUseBindIpBaseResolveAsUdpAddr`.
-- UDP writes report payload bytes only. Fragmented datagrams are dropped.
-- `UDPAssociate` advertises the all-zero address, as RFC 1928 requires of a
-  client that cannot know its address as seen by the proxy, and `ReadFrom`
-  skips datagrams that do not come from the relay.
-- `tcp.Stream.Relay` no longer ends a tunnel after five idle seconds. Opt in
-  with `WithRelayActivityTimeout`.
-- The default relay pools are separate: 32 KiB buffers for TCP and 64 KiB for
-  UDP. `WithBufferPool` replaces both.
-- Requests and datagrams with an empty domain name are refused. An IP literal
-  sent as a domain name reaches rules as an IP.
-- A CONNECT through a custom dialer whose local address is not an IP endpoint
-  succeeds with an all-zero bound address instead of failing.
-- `Metrics.RelayBytes` receives the request and separate sent and received
-  counts.
-- `rules.NewPermitAll` also allows extension commands registered with
-  `WithCommandHandle`.
-- The default outbound dialer gives up connecting after 30 seconds. UDP
-  destinations idle for two minutes are released unless
-  `WithUDPAssociateLimits` says otherwise.
-- Use `MarshalBinary()` for encoding errors. On invalid addresses or ports,
-  `Bytes()` returns nil for requests, replies and datagrams.
-
-</details>
+v1.1.0 changes parts of the API. [CHANGELOG.md](CHANGELOG.md) lists every
+change and what to do about it.
