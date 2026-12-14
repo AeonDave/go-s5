@@ -14,8 +14,6 @@ import (
 	"strings"
 	"time"
 
-	"golang.org/x/net/proxy"
-
 	"github.com/AeonDave/go-s5/auth"
 	"github.com/AeonDave/go-s5/client"
 	"github.com/AeonDave/go-s5/handler"
@@ -34,8 +32,12 @@ func usage() {
 	_, _ = fmt.Fprintf(os.Stderr, "  -user string              username for User/Pass auth (optional)\n")
 	_, _ = fmt.Fprintf(os.Stderr, "  -pass string              password for User/Pass auth (optional)\n")
 	_, _ = fmt.Fprintf(os.Stderr, "  -bind-ip string           bind IP for BIND/UDP (optional)\n")
+	_, _ = fmt.Fprintf(os.Stderr, "  -advertise-ip string      IP reported to clients for BIND/UDP, e.g. behind NAT (optional)\n")
+	_, _ = fmt.Fprintf(os.Stderr, "  -bind-ports string        port range for BIND/UDP sockets, e.g. 40000-40100 (optional)\n")
+	_, _ = fmt.Fprintf(os.Stderr, "  -udp-full-cone            one public UDP endpoint per association, open to any remote host\n")
 	_, _ = fmt.Fprintf(os.Stderr, "  -handshake-timeout string handshake timeout, e.g. 5s (optional)\n")
 	_, _ = fmt.Fprintf(os.Stderr, "  -tcp-keepalive string     TCP keep-alive period, e.g. 30s (optional)\n")
+	_, _ = fmt.Fprintf(os.Stderr, "  -tcp-idle-timeout string  close tunnels idle this long, e.g. 10m (optional)\n")
 	_, _ = fmt.Fprintf(os.Stderr, "  -tls-cert string          TLS cert file (enables TLS)\n")
 	_, _ = fmt.Fprintf(os.Stderr, "  -tls-key string           TLS key file\n")
 	_, _ = fmt.Fprintf(os.Stderr, "  -mtls-ca string           client CA PEM to require/verify client certs\n")
@@ -138,6 +140,10 @@ type serverFlags struct {
 	logConns     bool
 	linkquality  bool
 	lqInterval   time.Duration
+	advertiseIP  string
+	bindPorts    string
+	fullCone     bool
+	tcpIdle      time.Duration
 }
 
 func parseServerFlags(args []string) serverFlags {
@@ -157,8 +163,16 @@ func parseServerFlags(args []string) serverFlags {
 	logConns := fs.Bool("log-connections", false, "log accepts/closes with peer addresses")
 	lq := fs.Bool("linkquality", false, "track link quality for outbound hops")
 	lqInterval := fs.Duration("linkquality-interval", 5*time.Second, "interval for link quality updates")
+	advertiseIP := fs.String("advertise-ip", "", "IP reported to clients for BIND/UDP")
+	bindPorts := fs.String("bind-ports", "", "port range for BIND/UDP sockets (first-last)")
+	fullCone := fs.Bool("udp-full-cone", false, "one public UDP endpoint per association")
+	tcpIdle := fs.Duration("tcp-idle-timeout", 0, "close tunnels idle this long")
 	_ = fs.Parse(args)
 	return serverFlags{
+		advertiseIP:  *advertiseIP,
+		bindPorts:    *bindPorts,
+		fullCone:     *fullCone,
+		tcpIdle:      *tcpIdle,
 		listen:       *listen,
 		user:         *user,
 		pass:         *pass,
@@ -191,6 +205,21 @@ func serverOptionsFromConfig(cfg serverFlags) ([]server.Option, *linkquality.Tra
 		}
 		opts = append(opts, server.WithBindIP(ip))
 	}
+	if cfg.advertiseIP != "" {
+		ip := net.ParseIP(cfg.advertiseIP)
+		if ip == nil {
+			return nil, nil, fmt.Errorf("invalid advertise IP: %s", cfg.advertiseIP)
+		}
+		opts = append(opts, server.WithAdvertiseIP(ip))
+	}
+	if cfg.bindPorts != "" {
+		var first, last uint16
+		if n, err := fmt.Sscanf(cfg.bindPorts, "%d-%d", &first, &last); n != 2 || err != nil || first == 0 || last < first {
+			return nil, nil, fmt.Errorf("invalid bind port range: %s", cfg.bindPorts)
+		}
+		opts = append(opts, server.WithBindPorts(first, last))
+	}
+	opts = append(opts, server.WithUDPFullCone(cfg.fullCone), server.WithTCPIdleTimeout(cfg.tcpIdle))
 	if d := parseDuration(cfg.hs); d > 0 {
 		opts = append(opts, server.WithHandshakeTimeout(d))
 	}
@@ -199,26 +228,17 @@ func serverOptionsFromConfig(cfg serverFlags) ([]server.Option, *linkquality.Tra
 	}
 
 	if cfg.upstream != "" {
-		var authInfo *proxy.Auth
+		hop := client.Hop{Address: cfg.upstream}
 		if cfg.upstreamUser != "" || cfg.upstreamPass != "" {
-			authInfo = &proxy.Auth{User: cfg.upstreamUser, Password: cfg.upstreamPass}
+			hop.Creds = &client.Credentials{Username: cfg.upstreamUser, Password: cfg.upstreamPass}
 		}
-		upstream, err := proxy.SOCKS5("tcp", cfg.upstream, authInfo, &net.Dialer{Timeout: 10 * time.Second})
-		if err != nil {
-			return nil, nil, fmt.Errorf("create upstream socks5 dialer: %w", err)
-		}
+		upstream := &client.Dialer{Chain: []client.Hop{hop}}
 		dial := func(ctx context.Context, network, addr string, req *handler.Request) (net.Conn, error) {
 			if strings.HasPrefix(network, "udp") {
 				var d net.Dialer
 				return d.DialContext(ctx, network, addr)
 			}
-			type ctxDialer interface {
-				DialContext(context.Context, string, string) (net.Conn, error)
-			}
-			if d, ok := upstream.(ctxDialer); ok {
-				return d.DialContext(ctx, network, addr)
-			}
-			return upstream.Dial(network, addr)
+			return upstream.DialContext(ctx, network, addr)
 		}
 		opts = append(opts, server.WithDialAndRequest(dial))
 	}
@@ -304,7 +324,7 @@ type dialOptions struct {
 func runDial(opts dialOptions) error {
 	// TCP to SOCKS server
 	dialStart := time.Now()
-	conn, err := net.Dial("tcp", opts.socks)
+	conn, err := net.DialTimeout("tcp", opts.socks, 10*time.Second)
 	if err != nil {
 		return fmt.Errorf("dial socks: %w", err)
 	}
@@ -365,21 +385,74 @@ func runDial(opts dialOptions) error {
 	}
 
 	if opts.stdio {
-		// pipe stdin->conn and conn->stdout
-		go func() { _, _ = io.Copy(conn, os.Stdin); _ = halfCloseWrite(conn) }()
-		_, _ = io.Copy(os.Stdout, conn)
-		return nil
+		return pipeStdio(conn, os.Stdin, os.Stdout)
 	}
 	if opts.send != "" {
-		if _, err := conn.Write([]byte(opts.send)); err != nil {
-			return fmt.Errorf("send: %w", err)
-		}
-		_ = conn.SetReadDeadline(time.Now().Add(parseDuration(opts.ioTO)))
-		_, _ = io.Copy(os.Stdout, conn)
-		_ = conn.SetReadDeadline(time.Time{})
-		return nil
+		return sendResponse(conn, os.Stdout, opts.send, parseDuration(opts.ioTO))
 	}
 	fmt.Println("connected (no stdio/send specified)")
+	return nil
+}
+
+func sendResponse(conn net.Conn, output io.Writer, message string, timeout time.Duration) error {
+	if timeout > 0 {
+		if err := conn.SetWriteDeadline(time.Now().Add(timeout)); err != nil {
+			return fmt.Errorf("set send deadline: %w", err)
+		}
+	}
+	n, err := io.WriteString(conn, message)
+	if err == nil && n != len(message) {
+		err = io.ErrShortWrite
+	}
+	if err != nil {
+		return fmt.Errorf("send: %w", err)
+	}
+	if timeout > 0 {
+		if err := conn.SetReadDeadline(time.Now().Add(timeout)); err != nil {
+			return fmt.Errorf("set response deadline: %w", err)
+		}
+	}
+	if _, err := io.Copy(output, conn); err != nil {
+		return fmt.Errorf("read response: %w", err)
+	}
+	return nil
+}
+
+func pipeStdio(conn net.Conn, input io.Reader, output io.Writer) error {
+	writeDone := make(chan error, 1)
+	go func() {
+		_, err := io.Copy(conn, input)
+		if err == nil {
+			err = halfCloseWrite(conn)
+		}
+		writeDone <- err
+	}()
+	readDone := make(chan error, 1)
+	go func() {
+		_, err := io.Copy(output, conn)
+		readDone <- err
+	}()
+	select {
+	case err := <-writeDone:
+		if err != nil {
+			return fmt.Errorf("write to connection: %w", err)
+		}
+		err = <-readDone
+		if err != nil {
+			return fmt.Errorf("read from connection: %w", err)
+		}
+	case err := <-readDone:
+		if err != nil {
+			return fmt.Errorf("read from connection: %w", err)
+		}
+		select {
+		case err := <-writeDone:
+			if err != nil {
+				return fmt.Errorf("write to connection: %w", err)
+			}
+		default:
+		}
+	}
 	return nil
 }
 

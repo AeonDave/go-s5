@@ -47,10 +47,12 @@ const (
 // AddrSpec is a SOCKS5 address: an IPv4/IPv6 address or FQDN plus a port.
 type AddrSpec = ip.AddrSpec
 
-// Request is a SOCKS5 command request (CONNECT, BIND or UDP ASSOCIATE).
+// Request is a SOCKS5 command request (CONNECT, BIND or UDP ASSOCIATE). Its
+// MarshalBinary method reports invalid destinations; Bytes returns nil for them.
 type Request = ip.Request
 
 // Reply is a SOCKS5 command reply carrying the response code and bind address.
+// Its MarshalBinary method reports invalid bind addresses; Bytes returns nil for them.
 type Reply = ip.Reply
 
 // MethodRequest is the client's method negotiation message.
@@ -59,7 +61,8 @@ type MethodRequest = ip.MethodRequest
 // MethodReply is the server's method negotiation answer.
 type MethodReply = ip.MethodReply
 
-// Datagram is the UDP ASSOCIATE encapsulation header plus payload.
+// Datagram is the UDP ASSOCIATE encapsulation header plus payload. Its
+// MarshalBinary method reports invalid destinations; Bytes returns nil for them.
 type Datagram = ip.Datagram
 
 // Errors
@@ -80,6 +83,7 @@ func ParseRequest(r io.Reader) (Request, error) { return ip.ParseRequest(r) }
 func ParseReply(r io.Reader) (Reply, error) { return ip.ParseReply(r) }
 
 // NewMethodRequest builds a method negotiation request advertising methods.
+// The wire count is one byte, so only the first 255 methods are retained.
 func NewMethodRequest(ver byte, methods []byte) MethodRequest {
 	return ip.NewMethodRequest(ver, methods)
 }

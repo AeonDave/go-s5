@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"io"
 	"net"
+	"net/netip"
 	"sync"
 	"time"
 
@@ -31,6 +32,7 @@ type Association struct {
 	scratchPool *sync.Pool
 
 	keepAliveMu       sync.Mutex
+	closed            bool
 	keepAliveInterval time.Duration
 	keepAlivePayload  []byte
 	keepAliveCancel   context.CancelFunc
@@ -124,13 +126,22 @@ func (a *Association) Close() error {
 	if a == nil {
 		return nil
 	}
-	conn := a.Conn
-	a.Conn = nil
-	a.stopKeepAlive()
-	if conn == nil {
+	a.keepAliveMu.Lock()
+	if a.closed || a.Conn == nil {
+		a.keepAliveMu.Unlock()
 		return nil
 	}
-	return conn.Close()
+	a.closed = true
+	cancel, done := a.stopKeepAliveLocked()
+	a.keepAliveMu.Unlock()
+	// Keep the socket pointer immutable: net.UDPConn.Close is safe alongside
+	// pending packet reads, writes and deadline updates.
+	err := a.Conn.Close()
+	if cancel != nil {
+		cancel()
+		<-done
+	}
+	return err
 }
 
 // RelayAddress returns a defensive copy of the relay address advertised by the
@@ -179,15 +190,26 @@ func (a *Association) SetWriteDeadline(t time.Time) error {
 	return a.Conn.SetWriteDeadline(t)
 }
 
-// WriteTo sends payload to the destination through the SOCKS UDP relay.
+// WriteTo sends a datagram and returns the payload byte count, excluding the SOCKS header.
 func (a *Association) WriteTo(dst protocol.AddrSpec, payload []byte) (int, error) {
 	if a == nil || a.Conn == nil || a.RelayAddr == nil {
 		return 0, errors.New("invalid UDP association")
 	}
 	dg := protocol.Datagram{RSV: 0, Frag: 0, DstAddr: dst, Data: payload}
-	scratch := a.borrowScratch(dg.WireSize())
+	size := dg.WireSize()
+	if size == 0 {
+		return 0, errors.New("invalid UDP destination")
+	}
+	scratch := a.borrowScratch(size)
 	defer a.releaseScratch(scratch)
-	return a.Conn.WriteToUDP(dg.AppendBytes(scratch[:0]), a.RelayAddr)
+	n, err := a.Conn.WriteToUDP(dg.AppendBytes(scratch[:0]), a.RelayAddr)
+	if err != nil {
+		return 0, err
+	}
+	if n != size {
+		return 0, io.ErrShortWrite
+	}
+	return len(payload), nil
 }
 
 // WriteToAddr is a convenience wrapper around WriteTo that accepts a
@@ -200,34 +222,44 @@ func (a *Association) WriteToAddr(address string, payload []byte) (int, error) {
 	return a.WriteTo(spec, payload)
 }
 
-// ReadFrom receives a datagram from the relay, returning the original
-// destination address encoded by the server and the payload copied into buf.
+// ReadFrom receives the next datagram from the relay, copying its payload
+// into buf. dst is the remote endpoint the relay received it from and from
+// is the relay. Datagrams from any other source, which the association's
+// open UDP port would otherwise let anyone inject, and fragments are skipped.
 func (a *Association) ReadFrom(buf []byte) (n int, dst protocol.AddrSpec, from *net.UDPAddr, err error) {
-	if a == nil || a.Conn == nil {
+	if a == nil || a.Conn == nil || a.RelayAddr == nil {
 		err = errors.New("invalid UDP association")
 		return
 	}
 	scratch := a.borrowScratch(len(buf) + datagramOverhead)
 	defer a.releaseScratch(scratch)
 	readArea := scratch[:cap(scratch)]
-	var rn int
-	rn, from, err = a.Conn.ReadFromUDP(readArea)
-	if err != nil {
-		return
+	relay := a.RelayAddr.AddrPort()
+	relay = netip.AddrPortFrom(relay.Addr().Unmap().WithZone(""), relay.Port())
+	for {
+		rn, src, rerr := a.Conn.ReadFromUDPAddrPort(readArea)
+		if rerr != nil {
+			err = rerr
+			return
+		}
+		if netip.AddrPortFrom(src.Addr().Unmap().WithZone(""), src.Port()) != relay {
+			continue
+		}
+		dg, perr := protocol.ParseDatagram(readArea[:rn])
+		if perr != nil {
+			err = perr
+			return
+		}
+		if dg.Frag != 0 {
+			continue
+		}
+		if len(dg.Data) > len(buf) {
+			err = io.ErrShortBuffer
+			return
+		}
+		copy(buf, dg.Data)
+		return len(dg.Data), dg.DstAddr, a.RelayAddr, nil
 	}
-	dg, perr := protocol.ParseDatagram(readArea[:rn])
-	if perr != nil {
-		err = perr
-		return
-	}
-	if len(dg.Data) > len(buf) {
-		err = io.ErrShortBuffer
-		return
-	}
-	copy(buf, dg.Data)
-	n = len(dg.Data)
-	dst = dg.DstAddr
-	return
 }
 
 // PacketConn exposes the UDP association as a net.PacketConn implementation
@@ -385,6 +417,10 @@ func (a *Association) ConfigureKeepAlive(interval time.Duration, payload []byte)
 		return
 	}
 	a.keepAliveMu.Lock()
+	if a.closed {
+		a.keepAliveMu.Unlock()
+		return
+	}
 	a.keepAliveInterval = interval
 	if len(payload) == 0 {
 		a.keepAlivePayload = []byte{0}
@@ -409,21 +445,6 @@ func (a *Association) ConfigureKeepAlive(interval time.Duration, payload []byte)
 	}
 }
 
-func (a *Association) stopKeepAlive() {
-	if a == nil {
-		return
-	}
-	a.keepAliveMu.Lock()
-	cancel, done := a.stopKeepAliveLocked()
-	a.keepAliveMu.Unlock()
-	if cancel != nil {
-		cancel()
-	}
-	if done != nil {
-		<-done
-	}
-}
-
 func (a *Association) stopKeepAliveLocked() (context.CancelFunc, chan struct{}) {
 	cancel := a.keepAliveCancel
 	done := a.keepAliveDone
@@ -433,7 +454,7 @@ func (a *Association) stopKeepAliveLocked() (context.CancelFunc, chan struct{}) 
 }
 
 func (a *Association) startKeepAliveLocked() {
-	if a.keepAliveInterval <= 0 || a.Conn == nil || a.RelayAddr == nil {
+	if a.closed || a.keepAliveInterval <= 0 || a.Conn == nil || a.RelayAddr == nil {
 		return
 	}
 	if a.keepAliveCancel != nil {
@@ -461,9 +482,6 @@ func (a *Association) startKeepAliveLocked() {
 			case <-ctx.Done():
 				return
 			case <-ticker.C:
-				if conn == nil || relay == nil {
-					continue
-				}
 				if _, err := conn.WriteToUDP(payload, relay); err != nil {
 					logger.Errorf("udp keepalive: send failed: %v", err)
 				} else {

@@ -84,9 +84,7 @@ func TestClient_DialChain_UDPAssociate(t *testing.T) {
 	assoc, rep, err := cli2.UDPAssociate(ctx, conn)
 	require.NoError(t, err)
 	require.NotZero(t, rep.BndAddr.Port)
-	defer func(assoc *client.UDPAssociation) {
-		_ = assoc.Close()
-	}(assoc)
+	defer assoc.Close()
 
 	// Send datagram via relay to upstream
 	dst := protocol.AddrSpec{IP: locIP, Port: udpPort, AddrType: protocol.ATYPIPv4}

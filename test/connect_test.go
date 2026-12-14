@@ -52,8 +52,6 @@ func startSocks5(t *testing.T, opts ...server.Option) (listen string, stop func(
 		defer close(done)
 		_ = srv.Serve(ln)
 	}()
-	// give it a moment to start
-	time.Sleep(10 * time.Millisecond)
 	return ln.Addr().String(), func() { _ = ln.Close(); <-done }
 }
 

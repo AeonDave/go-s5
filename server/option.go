@@ -2,13 +2,13 @@ package server
 
 import (
 	"context"
-	"io"
 	"net"
+	"net/netip"
 	"time"
 
 	"github.com/AeonDave/go-s5/auth"
 	"github.com/AeonDave/go-s5/handler"
-	"github.com/AeonDave/go-s5/internal/buffer"
+	"github.com/AeonDave/go-s5/internal/protocol"
 	"github.com/AeonDave/go-s5/linkquality"
 	"github.com/AeonDave/go-s5/resolver"
 	"github.com/AeonDave/go-s5/rules"
@@ -17,9 +17,24 @@ import (
 // Option configures a Server at construction time; pass options to New.
 type Option func(s *Server)
 
-// WithBufferPool sets the buffer pool used by the proxy I/O fast-paths.
-func WithBufferPool(pool buffer.BufPool) Option {
-	return func(s *Server) { s.bufferPool = pool }
+// BufferPool lends scratch buffers to concurrent TCP and UDP relays. Get must
+// return an exclusively owned slice with positive capacity. Put returns it
+// after the relay has finished; neither side may retain a borrowed buffer.
+// UDP needs 64 KiB to hold any datagram: smaller buffers serve TCP only and
+// the UDP relay allocates its own.
+type BufferPool interface {
+	Get() []byte
+	Put([]byte)
+}
+
+// WithBufferPool replaces the default relay pools (32 KiB buffers for TCP,
+// 64 KiB for UDP) with one shared pool. Nil keeps the defaults.
+func WithBufferPool(pool BufferPool) Option {
+	return func(s *Server) {
+		if pool != nil {
+			s.tcpBuffers, s.udpBuffers = pool, pool
+		}
+	}
 }
 
 // WithAuthMethods appends custom authenticators to the method negotiation list.
@@ -56,12 +71,18 @@ func WithBindIP(ip net.IP) Option {
 	}
 }
 
-// WithLogger replaces the server logger implementation.
+// WithLogger replaces the server logger. Nil keeps the current logger.
 func WithLogger(l Logger) Option {
-	return func(s *Server) { s.logger = l }
+	return func(s *Server) {
+		if l != nil {
+			s.logger = l
+		}
+	}
 }
 
-// WithDial provides a custom dial function invoked for CONNECT/BIND/ASSOCIATE.
+// WithDial provides a custom dial function for CONNECT and UDP ASSOCIATE.
+// TCP wrappers should forward CloseWrite to preserve half-close semantics.
+// Without it the relay must close the connection on EOF.
 func WithDial(dial func(ctx context.Context, network, addr string) (net.Conn, error)) Option {
 	return func(s *Server) { s.dial = dial }
 }
@@ -71,44 +92,71 @@ func WithDialAndRequest(dial func(ctx context.Context, network, addr string, req
 	return func(s *Server) { s.dialWithRequest = dial }
 }
 
-// WithGPool registers a goroutine pool for request handling.
+// WithGPool submits one task per accepted connection, never nested relay tasks.
 func WithGPool(pool GPool) Option {
 	return func(s *Server) { s.gPool = pool }
 }
 
+// WithCommandHandle installs the handler for a SOCKS5 command byte: a
+// replacement for CONNECT, BIND or UDP ASSOCIATE, or an extension command
+// (Tor's RESOLVE 0xF0, for instance) that the server would otherwise refuse
+// as unsupported. The handler sends the reply itself. An extension command
+// receives its destination name unresolved, after rules have allowed it. A
+// nil handler is ignored.
+func WithCommandHandle(command byte, h handler.Handler) Option {
+	return func(s *Server) {
+		if h != nil {
+			s.handlers[command] = h
+		}
+	}
+}
+
+// WithCommandMiddleware appends middleware executed before the handler of a
+// SOCKS5 command byte. A nil middleware is ignored.
+func WithCommandMiddleware(command byte, m handler.Middleware) Option {
+	return func(s *Server) {
+		if m != nil {
+			s.middlewares[command] = append(s.middlewares[command], m)
+		}
+	}
+}
+
 // WithConnectHandle replaces the default CONNECT handler.
-func WithConnectHandle(h func(ctx context.Context, writer io.Writer, req *handler.Request) error) Option {
-	return func(s *Server) { s.userConnectHandle = h }
+func WithConnectHandle(h handler.Handler) Option {
+	return WithCommandHandle(protocol.CommandConnect, h)
 }
 
 // WithBindHandle replaces the default BIND handler.
-func WithBindHandle(h func(ctx context.Context, writer io.Writer, req *handler.Request) error) Option {
-	return func(s *Server) { s.userBindHandle = h }
+func WithBindHandle(h handler.Handler) Option {
+	return WithCommandHandle(protocol.CommandBind, h)
 }
 
 // WithAssociateHandle replaces the default UDP ASSOCIATE handler.
-func WithAssociateHandle(h func(ctx context.Context, writer io.Writer, req *handler.Request) error) Option {
-	return func(s *Server) { s.userAssociateHandle = h }
+func WithAssociateHandle(h handler.Handler) Option {
+	return WithCommandHandle(protocol.CommandAssociate, h)
 }
 
 // WithConnectMiddleware appends middleware executed before the CONNECT handler.
 func WithConnectMiddleware(m handler.Middleware) Option {
-	return func(s *Server) { s.userConnectMiddlewares = append(s.userConnectMiddlewares, m) }
+	return WithCommandMiddleware(protocol.CommandConnect, m)
 }
 
 // WithBindMiddleware appends middleware executed before the BIND handler.
 func WithBindMiddleware(m handler.Middleware) Option {
-	return func(s *Server) { s.userBindMiddlewares = append(s.userBindMiddlewares, m) }
+	return WithCommandMiddleware(protocol.CommandBind, m)
 }
 
 // WithAssociateMiddleware appends middleware executed before the UDP ASSOCIATE handler.
 func WithAssociateMiddleware(m handler.Middleware) Option {
-	return func(s *Server) { s.userAssociateMiddlewares = append(s.userAssociateMiddlewares, m) }
+	return WithCommandMiddleware(protocol.CommandAssociate, m)
 }
 
-// WithUseBindIpBaseResolveAsUdpAddr forces UDP ASSOCIATE replies to advertise the bind IP.
-func WithUseBindIpBaseResolveAsUdpAddr(b bool) Option {
-	return func(s *Server) { s.useBindIpBaseResolveAsUdpAddr = b }
+// WithTCPIdleTimeout closes a CONNECT or BIND tunnel once neither direction
+// has moved data for d, or one write has not completed within d. Zero, the
+// default, leaves idle tunnels open and dead peers to TCP keepalive.
+// Enforcing the limit takes the relay off the splice(2) path on Linux.
+func WithTCPIdleTimeout(d time.Duration) Option {
+	return func(s *Server) { s.tcpIdleTimeout = d }
 }
 
 // WithBindAcceptTimeout sets how long the server waits for the peer during BIND.
@@ -133,18 +181,53 @@ func WithTCPKeepAlive(period time.Duration) Option {
 	return func(s *Server) { s.tcpKeepAlivePeriod = period }
 }
 
-// WithDialer sets a custom net.Dialer for outbound connections when a custom dial is not provided.
+// WithDialer sets a custom net.Dialer for outbound connections when a custom
+// dial is not provided. The default dialer gives up connecting after 30
+// seconds.
 func WithDialer(d net.Dialer) Option {
 	return func(s *Server) { s.dialer = &d }
 }
 
-// WithUDPAssociateLimits configures UDP ASSOCIATE peer limits and idle cleanup.
-// If maxPeers <= 0, unlimited peers are allowed. If idleTimeout <= 0, peers are not GC'd by idle.
+// WithUDPAssociateLimits caps the destinations one UDP association may hold
+// open and sets how long an idle one keeps its socket. Without this option
+// destinations are unlimited and released after two idle minutes. maxPeers
+// <= 0 means unlimited; idleTimeout <= 0 disables idle cleanup.
 func WithUDPAssociateLimits(maxPeers int, idleTimeout time.Duration) Option {
 	return func(s *Server) {
 		s.udpMaxPeers = maxPeers
 		s.udpIdleTimeout = idleTimeout
 	}
+}
+
+// WithUDPFullCone relays each UDP association through one outbound socket
+// instead of one per destination. The client then keeps a single public
+// endpoint for every destination and receives datagrams from any remote host
+// that sends to it, as hole punching, STUN and peer-to-peer protocols require
+// (RFC 4787 endpoint-independent mapping and filtering). Hosts the client
+// never contacted can reach it too, so leave this off unless needed. In this
+// mode both sockets of an association bind the WithBindIP address, or every
+// address without it, datagrams bypass WithDial, WithDialAndRequest and
+// WithDialer, and the peer cap of WithUDPAssociateLimits does not apply.
+func WithUDPFullCone(enabled bool) Option {
+	return func(s *Server) { s.udpFullCone = enabled }
+}
+
+// WithAdvertiseIP sets the address reported to clients in BIND and UDP
+// ASSOCIATE replies, for a server behind NAT or a container port mapping
+// whose own socket address clients cannot reach.
+func WithAdvertiseIP(ip net.IP) Option {
+	return func(s *Server) {
+		addr, _ := netip.AddrFromSlice(ip)
+		s.advertiseIP = addr.Unmap()
+	}
+}
+
+// WithBindPorts restricts BIND listeners and UDP relay sockets to the
+// inclusive port range first-last, so a firewall or port mapping can admit
+// them. A request fails while every port of the range is taken. A zero first
+// port or an empty range leaves the choice to the system.
+func WithBindPorts(first, last uint16) Option {
+	return func(s *Server) { s.bindPorts = [2]uint16{first, last} }
 }
 
 // WithBaseContext installs a base context factory that is invoked once per listener.
@@ -191,8 +274,8 @@ func WithMaxConnections(n int) Option {
 // token bucket: each source may open bursts of up to burst connections and
 // sustain perSecond connections per second afterwards. Excess connections are
 // closed before the handshake. perSecond <= 0 disables the limiter; burst < 1
-// is raised to 1. Memory is bounded under spoofed-source floods: idle buckets
-// are swept once the table grows past an internal threshold.
+// is raised to 1. Idle buckets are swept above an internal threshold. This
+// does not impose a hard bound on the number of active source addresses.
 func WithConnectionRateLimit(perSecond float64, burst int) Option {
 	return func(s *Server) {
 		if perSecond <= 0 {

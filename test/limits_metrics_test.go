@@ -200,7 +200,7 @@ func TestSOCKS5_MetricsUDPRelayBytes(t *testing.T) {
 type alwaysFailResolver struct{}
 
 func (alwaysFailResolver) Resolve(ctx context.Context, _ string) (context.Context, net.IP, error) {
-	return ctx, nil, errors.New("resolver must not be consulted with WithDialFQDN")
+	return ctx, nil, errors.New("test resolver: no DNS result")
 }
 
 func TestSOCKS5_DialFQDN_BypassesResolver(t *testing.T) {

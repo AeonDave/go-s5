@@ -3,20 +3,17 @@ package server
 import (
 	"net"
 	"net/netip"
-	"sync"
 	"time"
 )
 
 // ipRateLimiter implements a per-source-IP token bucket evaluated once per
 // accepted connection, before the SOCKS handshake. Buckets are created on
-// demand and the table is swept lazily, so memory stays bounded even under a
-// spoofed-source flood: a sweep removes every bucket that has been idle long
+// demand and the table is swept lazily. A sweep removes buckets idle long
 // enough to refill completely (it carries no information beyond "full").
 type ipRateLimiter struct {
 	rate  float64 // tokens added per second
 	burst float64 // bucket capacity
 
-	mu        sync.Mutex
 	buckets   map[netip.Addr]*tokenBucket
 	lastSweep time.Time
 }
@@ -45,11 +42,8 @@ func newIPRateLimiter(perSecond float64, burst int) *ipRateLimiter {
 }
 
 // allow reports whether a connection from addr may proceed, consuming one
-// token if so. It runs in O(1) amortized time.
+// token if so. Callers hold Server.mu.
 func (l *ipRateLimiter) allow(addr netip.Addr, now time.Time) bool {
-	l.mu.Lock()
-	defer l.mu.Unlock()
-
 	b, ok := l.buckets[addr]
 	if !ok {
 		if len(l.buckets) >= sweepThreshold {
@@ -87,29 +81,7 @@ func (l *ipRateLimiter) sweepLocked(now time.Time) {
 	}
 }
 
-// allowConn extracts the source IP from conn and applies the limiter.
-// Connections with non-TCP or unparsable remote addresses are admitted.
-func (l *ipRateLimiter) allowConn(conn net.Conn) bool {
-	addr := remoteIP(conn)
-	if !addr.IsValid() {
-		return true
-	}
-	return l.allow(addr, time.Now())
-}
-
 func remoteIP(conn net.Conn) netip.Addr {
-	switch ra := conn.RemoteAddr().(type) {
-	case *net.TCPAddr:
-		return ra.AddrPort().Addr().Unmap()
-	case *net.UDPAddr:
-		return ra.AddrPort().Addr().Unmap()
-	default:
-		if ra == nil {
-			return netip.Addr{}
-		}
-		if ap, err := netip.ParseAddrPort(ra.String()); err == nil {
-			return ap.Addr().Unmap()
-		}
-		return netip.Addr{}
-	}
+	ap, _ := addrPortOf(conn.RemoteAddr())
+	return ap.Addr()
 }

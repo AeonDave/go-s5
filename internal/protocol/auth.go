@@ -81,5 +81,8 @@ func ParseUserPassReply(r io.Reader) (UserPassReply, error) {
 	if _, err := io.ReadFull(r, data); err != nil {
 		return UserPassReply{}, err
 	}
+	if data[0] != UserPassAuthVersion {
+		return UserPassReply{}, fmt.Errorf("unsupported auth version: %v", data[0])
+	}
 	return UserPassReply{Ver: data[0], Status: data[1]}, nil
 }

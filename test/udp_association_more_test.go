@@ -2,6 +2,7 @@ package socks5_test
 
 import (
 	"net"
+	"sync"
 	"testing"
 	"time"
 
@@ -99,8 +100,9 @@ func TestUDPAssociation_PacketConnRoundtrip(t *testing.T) {
 
 	// WriteTo via *net.UDPAddr (encapsulates into a SOCKS5 datagram).
 	dst := &net.UDPAddr{IP: net.IPv4(127, 0, 0, 1), Port: 9999}
-	_, err = pc.WriteTo([]byte("ping"), dst)
+	written, err := pc.WriteTo([]byte("ping"), dst)
 	require.NoError(t, err)
+	require.Equal(t, len("ping"), written, "PacketConn must not count the SOCKS header")
 
 	buf := make([]byte, 64)
 	n, from, err := pc.ReadFrom(buf)
@@ -136,6 +138,28 @@ func TestUDPAssociation_WriteToAddr(t *testing.T) {
 	require.Equal(t, []byte("hi"), dg.Data)
 
 	_, err = assoc.WriteToAddr("bad address", []byte("hi"))
+	require.Error(t, err)
+}
+
+func TestUDPAssociation_ConcurrentClose(t *testing.T) {
+	local, relay := newLocalUDP(t), newLocalUDP(t)
+	assoc, err := cudp.NewAssociation(local, relay.LocalAddr().(*net.UDPAddr))
+	require.NoError(t, err)
+	pc := assoc.PacketConn()
+	start := make(chan struct{})
+	var wg sync.WaitGroup
+	for range 8 {
+		wg.Go(func() {
+			<-start
+			_ = pc.SetDeadline(time.Now())
+			assoc.ConfigureKeepAlive(time.Hour, nil)
+			_ = pc.Close()
+		})
+	}
+	close(start)
+	wg.Wait()
+	require.NoError(t, pc.Close())
+	_, err = pc.WriteTo([]byte("x"), relay.LocalAddr())
 	require.Error(t, err)
 }
 

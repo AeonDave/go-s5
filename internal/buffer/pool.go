@@ -2,17 +2,12 @@ package buffer
 
 import "sync"
 
-type BufPool interface {
-	Get() []byte
-	Put([]byte)
-}
-
 type pool struct {
 	size int
 	pool *sync.Pool
 }
 
-func NewPool(size int) BufPool {
+func NewPool(size int) *pool {
 	return &pool{
 		size: size,
 		pool: &sync.Pool{

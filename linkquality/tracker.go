@@ -94,7 +94,6 @@ type Tracker struct {
 
 	throughputCount int64
 	throughputMean  float64
-	throughputM2    float64
 	throughputMin   float64
 	throughputMax   float64
 	totalBytes      int64
@@ -113,17 +112,17 @@ type measuredConn struct {
 	tracker *Tracker
 }
 
-func (c *measuredConn) CloseWrite() error {
-	type closeWriter interface{ CloseWrite() error }
-	if cw, ok := c.Conn.(closeWriter); ok {
-		return cw.CloseWrite()
-	}
-	return nil
-}
+type closeWriter interface{ CloseWrite() error }
 
-func (c *measuredConn) CloseRead() error {
-	type closeReader interface{ CloseRead() error }
-	if cr, ok := c.Conn.(closeReader); ok {
+// halfCloseConn is the measuredConn of a connection that can half-close.
+// Relays read the presence of CloseWrite as the ability to signal EOF, so a
+// connection without it must not gain one by being wrapped.
+type halfCloseConn struct{ *measuredConn }
+
+func (c halfCloseConn) CloseWrite() error { return c.Conn.(closeWriter).CloseWrite() }
+
+func (c halfCloseConn) CloseRead() error {
+	if cr, ok := c.Conn.(interface{ CloseRead() error }); ok {
 		return cr.CloseRead()
 	}
 	return nil
@@ -152,7 +151,11 @@ func WrapConn(conn net.Conn, tracker *Tracker) net.Conn {
 	if tracker == nil {
 		tracker = NewTracker(Metadata{Kind: EndpointUnknown})
 	}
-	return &measuredConn{Conn: conn, tracker: tracker}
+	measured := &measuredConn{Conn: conn, tracker: tracker}
+	if _, ok := conn.(closeWriter); ok {
+		return halfCloseConn{measured}
+	}
+	return measured
 }
 
 // RecordProbe registers a single probe attempt with optional RTT. Passing a nil error marks success.
@@ -307,7 +310,6 @@ func (t *Tracker) updateThroughput(rate float64) {
 	t.throughputCount++
 	delta := rate - t.throughputMean
 	t.throughputMean += delta / float64(t.throughputCount)
-	t.throughputM2 += delta * (rate - t.throughputMean)
 }
 
 func (t *Tracker) updateState(up bool) {
@@ -405,7 +407,7 @@ func compositeScore(info ConnectionInfo) int {
 	successScore := info.SuccessRate
 
 	var latencyScore float64
-	latMs := float64(info.RTT.Avg.Milliseconds())
+	latMs := float64(info.RTT.Avg) / float64(time.Millisecond)
 	switch {
 	case latMs == 0:
 		latencyScore = 0
@@ -424,7 +426,7 @@ func compositeScore(info ConnectionInfo) int {
 
 	jitterScore := 0.0
 	if info.RTT.Avg > 0 {
-		jitterMs := float64(info.Jitter.Milliseconds())
+		jitterMs := float64(info.Jitter) / float64(time.Millisecond)
 		jitterScore = 1.0
 		if jitterMs > 1 {
 			switch {

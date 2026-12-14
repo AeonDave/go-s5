@@ -24,8 +24,10 @@ func TestPermitCommand(t *testing.T) {
 	require.True(t, ok)
 	_, ok = r.Allow(ctx, &handler.Request{Request: protocol.Request{Command: protocol.CommandAssociate}})
 	require.True(t, ok)
-	_, ok = r.Allow(ctx, &handler.Request{Request: protocol.Request{Command: 0x00}})
-	require.False(t, ok)
+	// Extension commands too: the server refuses a command without a handler
+	// before rules run, so registering one is the opt-in.
+	_, ok = r.Allow(ctx, &handler.Request{Request: protocol.Request{Command: 0xF0}})
+	require.True(t, ok)
 
 	r = rules.NewPermitConnAndAss()
 	_, ok = r.Allow(ctx, &handler.Request{Request: protocol.Request{Command: protocol.CommandConnect}})

@@ -1,0 +1,271 @@
+go version go1.27.1 linux/amd64
+goos: linux
+goarch: amd64
+pkg: github.com/AeonDave/go-s5/bench/compare
+cpu: AMD Ryzen 7 5800X 8-Core Processor             
+BenchmarkConnectTunnel/direct-16         	    1000	    205715 ns/op	    1321 B/op	      24 allocs/op
+BenchmarkConnectTunnel/direct-16         	    1000	    205364 ns/op	    1296 B/op	      24 allocs/op
+BenchmarkConnectTunnel/direct-16         	    1000	    215102 ns/op	    1301 B/op	      24 allocs/op
+BenchmarkConnectTunnel/direct-16         	    1000	    206293 ns/op	    1320 B/op	      24 allocs/op
+BenchmarkConnectTunnel/direct-16         	    1000	    211785 ns/op	    1303 B/op	      24 allocs/op
+BenchmarkConnectTunnel/direct-16         	    1000	    215854 ns/op	    1305 B/op	      24 allocs/op
+BenchmarkConnectTunnel/go-s5-16          	    1000	    545385 ns/op	    4565 B/op	      86 allocs/op
+BenchmarkConnectTunnel/go-s5-16          	    1000	    535173 ns/op	    4532 B/op	      86 allocs/op
+BenchmarkConnectTunnel/go-s5-16          	    1000	    544990 ns/op	    4532 B/op	      86 allocs/op
+BenchmarkConnectTunnel/go-s5-16          	    1000	    530454 ns/op	    4524 B/op	      86 allocs/op
+BenchmarkConnectTunnel/go-s5-16          	    1000	    536853 ns/op	    4516 B/op	      86 allocs/op
+BenchmarkConnectTunnel/go-s5-16          	    1000	    533579 ns/op	    4526 B/op	      86 allocs/op
+BenchmarkConnectTunnel/things-go-16      	    1000	    488366 ns/op	    7535 B/op	      70 allocs/op
+BenchmarkConnectTunnel/things-go-16      	    1000	    483246 ns/op	    7575 B/op	      70 allocs/op
+BenchmarkConnectTunnel/things-go-16      	    1000	    499157 ns/op	    7593 B/op	      70 allocs/op
+BenchmarkConnectTunnel/things-go-16      	    1000	    500373 ns/op	    7633 B/op	      70 allocs/op
+BenchmarkConnectTunnel/things-go-16      	    1000	    484725 ns/op	    7622 B/op	      70 allocs/op
+BenchmarkConnectTunnel/things-go-16      	    1000	    491441 ns/op	    7749 B/op	      70 allocs/op
+BenchmarkConnectTunnel/armon-16          	    1000	    484398 ns/op	    7028 B/op	      68 allocs/op
+BenchmarkConnectTunnel/armon-16          	    1000	    488268 ns/op	    7034 B/op	      68 allocs/op
+BenchmarkConnectTunnel/armon-16          	    1000	    480706 ns/op	    7042 B/op	      68 allocs/op
+BenchmarkConnectTunnel/armon-16          	    1000	    478216 ns/op	    7027 B/op	      68 allocs/op
+BenchmarkConnectTunnel/armon-16          	    1000	    492725 ns/op	    7026 B/op	      68 allocs/op
+BenchmarkConnectTunnel/armon-16          	    1000	    494840 ns/op	    7028 B/op	      68 allocs/op
+BenchmarkConnectTunnel/txthinking-16     	    1000	    469563 ns/op	    6626 B/op	      69 allocs/op
+BenchmarkConnectTunnel/txthinking-16     	    1000	    466235 ns/op	    6626 B/op	      69 allocs/op
+BenchmarkConnectTunnel/txthinking-16     	    1000	    475509 ns/op	    6626 B/op	      69 allocs/op
+BenchmarkConnectTunnel/txthinking-16     	    1000	    485295 ns/op	    6633 B/op	      69 allocs/op
+BenchmarkConnectTunnel/txthinking-16     	    1000	    482895 ns/op	    6626 B/op	      69 allocs/op
+BenchmarkConnectTunnel/txthinking-16     	    1000	    492504 ns/op	    6626 B/op	      69 allocs/op
+BenchmarkConnectTunnel/wzshiming-16      	    1000	    579634 ns/op	   68568 B/op	      69 allocs/op
+BenchmarkConnectTunnel/wzshiming-16      	    1000	    593262 ns/op	   68571 B/op	      69 allocs/op
+BenchmarkConnectTunnel/wzshiming-16      	    1000	    612502 ns/op	   68565 B/op	      69 allocs/op
+BenchmarkConnectTunnel/wzshiming-16      	    1000	    598112 ns/op	   68566 B/op	      69 allocs/op
+BenchmarkConnectTunnel/wzshiming-16      	    1000	    612556 ns/op	   68571 B/op	      69 allocs/op
+BenchmarkConnectTunnel/wzshiming-16      	    1000	    652177 ns/op	   68564 B/op	      69 allocs/op
+PASS
+ok  	github.com/AeonDave/go-s5/bench/compare	16.952s
+goos: linux
+goarch: amd64
+pkg: github.com/AeonDave/go-s5/bench/compare
+cpu: AMD Ryzen 7 5800X 8-Core Processor             
+BenchmarkTCPUpload/direct-16     	   46502	     23689 ns/op	2766.56 MB/s	       0 B/op	       0 allocs/op
+BenchmarkTCPUpload/direct-16     	   36997	     29679 ns/op	2208.17 MB/s	       0 B/op	       0 allocs/op
+BenchmarkTCPUpload/direct-16     	   50221	     25744 ns/op	2545.72 MB/s	       0 B/op	       0 allocs/op
+BenchmarkTCPUpload/direct-16     	   44596	     26701 ns/op	2454.42 MB/s	       0 B/op	       0 allocs/op
+BenchmarkTCPUpload/direct-16     	   52762	     28267 ns/op	2318.44 MB/s	       0 B/op	       0 allocs/op
+BenchmarkTCPUpload/direct-16     	   50128	     23151 ns/op	2830.81 MB/s	       0 B/op	       0 allocs/op
+BenchmarkTCPUpload/go-s5-16      	   37719	     31759 ns/op	2063.56 MB/s	       0 B/op	       0 allocs/op
+BenchmarkTCPUpload/go-s5-16      	   35774	     33281 ns/op	1969.15 MB/s	       0 B/op	       0 allocs/op
+BenchmarkTCPUpload/go-s5-16      	   35503	     33104 ns/op	1979.67 MB/s	       0 B/op	       0 allocs/op
+BenchmarkTCPUpload/go-s5-16      	   38540	     32811 ns/op	1997.41 MB/s	       0 B/op	       0 allocs/op
+BenchmarkTCPUpload/go-s5-16      	   34938	     33449 ns/op	1959.26 MB/s	       0 B/op	       0 allocs/op
+BenchmarkTCPUpload/go-s5-16      	   38484	     32240 ns/op	2032.74 MB/s	       0 B/op	       0 allocs/op
+BenchmarkTCPUpload/things-go-16  	   31458	     36690 ns/op	1786.23 MB/s	       0 B/op	       0 allocs/op
+BenchmarkTCPUpload/things-go-16  	   37950	     36539 ns/op	1793.60 MB/s	       0 B/op	       0 allocs/op
+BenchmarkTCPUpload/things-go-16  	   35670	     33591 ns/op	1951.01 MB/s	       0 B/op	       0 allocs/op
+BenchmarkTCPUpload/things-go-16  	   39530	     32061 ns/op	2044.09 MB/s	       0 B/op	       0 allocs/op
+BenchmarkTCPUpload/things-go-16  	   29815	     41603 ns/op	1575.26 MB/s	       1 B/op	       0 allocs/op
+BenchmarkTCPUpload/things-go-16  	   36158	     33653 ns/op	1947.40 MB/s	       0 B/op	       0 allocs/op
+BenchmarkTCPUpload/armon-16      	   30133	     41315 ns/op	1586.24 MB/s	       0 B/op	       0 allocs/op
+BenchmarkTCPUpload/armon-16      	   32967	     36801 ns/op	1780.83 MB/s	       0 B/op	       0 allocs/op
+BenchmarkTCPUpload/armon-16      	   36969	     32686 ns/op	2005.00 MB/s	       0 B/op	       0 allocs/op
+BenchmarkTCPUpload/armon-16      	   36399	     32535 ns/op	2014.35 MB/s	       0 B/op	       0 allocs/op
+BenchmarkTCPUpload/armon-16      	   37696	     31814 ns/op	2059.95 MB/s	       0 B/op	       0 allocs/op
+BenchmarkTCPUpload/armon-16      	   41404	     30854 ns/op	2124.04 MB/s	       0 B/op	       0 allocs/op
+BenchmarkTCPUpload/txthinking-16 	    5526	    283104 ns/op	 231.49 MB/s	       0 B/op	       0 allocs/op
+BenchmarkTCPUpload/txthinking-16 	    5034	    297520 ns/op	 220.27 MB/s	       1 B/op	       0 allocs/op
+BenchmarkTCPUpload/txthinking-16 	    5740	    292710 ns/op	 223.89 MB/s	       0 B/op	       0 allocs/op
+BenchmarkTCPUpload/txthinking-16 	    7597	    278074 ns/op	 235.68 MB/s	       0 B/op	       0 allocs/op
+BenchmarkTCPUpload/txthinking-16 	    6351	    283938 ns/op	 230.81 MB/s	       0 B/op	       0 allocs/op
+BenchmarkTCPUpload/txthinking-16 	    7461	    290670 ns/op	 225.47 MB/s	       0 B/op	       0 allocs/op
+BenchmarkTCPUpload/wzshiming-16  	   39342	     30427 ns/op	2153.88 MB/s	       0 B/op	       0 allocs/op
+BenchmarkTCPUpload/wzshiming-16  	   42289	     29909 ns/op	2191.17 MB/s	       0 B/op	       0 allocs/op
+BenchmarkTCPUpload/wzshiming-16  	   35466	     31880 ns/op	2055.68 MB/s	       0 B/op	       0 allocs/op
+BenchmarkTCPUpload/wzshiming-16  	   35787	     32157 ns/op	2037.99 MB/s	       0 B/op	       0 allocs/op
+BenchmarkTCPUpload/wzshiming-16  	   34449	     34875 ns/op	1879.18 MB/s	       0 B/op	       0 allocs/op
+BenchmarkTCPUpload/wzshiming-16  	   35048	     31744 ns/op	2064.52 MB/s	       0 B/op	       0 allocs/op
+BenchmarkTCPDownload/direct-16   	   59998	     19991 ns/op	3278.24 MB/s	       0 B/op	       0 allocs/op
+BenchmarkTCPDownload/direct-16   	   60579	     19528 ns/op	3356.01 MB/s	       0 B/op	       0 allocs/op
+BenchmarkTCPDownload/direct-16   	   58198	     19838 ns/op	3303.57 MB/s	       0 B/op	       0 allocs/op
+BenchmarkTCPDownload/direct-16   	   58640	     19811 ns/op	3308.11 MB/s	       0 B/op	       0 allocs/op
+BenchmarkTCPDownload/direct-16   	   62362	     20706 ns/op	3165.13 MB/s	       0 B/op	       0 allocs/op
+BenchmarkTCPDownload/direct-16   	   57751	     19926 ns/op	3288.99 MB/s	       0 B/op	       0 allocs/op
+BenchmarkTCPDownload/go-s5-16    	   68095	     16633 ns/op	3940.12 MB/s	       0 B/op	       0 allocs/op
+BenchmarkTCPDownload/go-s5-16    	   73321	     16010 ns/op	4093.56 MB/s	       0 B/op	       0 allocs/op
+BenchmarkTCPDownload/go-s5-16    	   70143	     14870 ns/op	4407.27 MB/s	       0 B/op	       0 allocs/op
+BenchmarkTCPDownload/go-s5-16    	   79656	     15160 ns/op	4323.02 MB/s	       0 B/op	       0 allocs/op
+BenchmarkTCPDownload/go-s5-16    	   81175	     14710 ns/op	4455.24 MB/s	       0 B/op	       0 allocs/op
+BenchmarkTCPDownload/go-s5-16    	   75722	     15495 ns/op	4229.54 MB/s	       0 B/op	       0 allocs/op
+BenchmarkTCPDownload/things-go-16         	   73447	     15130 ns/op	4331.60 MB/s	       0 B/op	       0 allocs/op
+BenchmarkTCPDownload/things-go-16         	   92242	     13501 ns/op	4854.22 MB/s	       0 B/op	       0 allocs/op
+BenchmarkTCPDownload/things-go-16         	   83670	     14775 ns/op	4435.75 MB/s	       0 B/op	       0 allocs/op
+BenchmarkTCPDownload/things-go-16         	   80923	     15302 ns/op	4282.98 MB/s	       0 B/op	       0 allocs/op
+BenchmarkTCPDownload/things-go-16         	   75921	     14648 ns/op	4473.98 MB/s	       0 B/op	       0 allocs/op
+BenchmarkTCPDownload/things-go-16         	   83439	     14711 ns/op	4454.77 MB/s	       0 B/op	       0 allocs/op
+BenchmarkTCPDownload/armon-16             	   80224	     14817 ns/op	4423.12 MB/s	       0 B/op	       0 allocs/op
+BenchmarkTCPDownload/armon-16             	   79846	     15786 ns/op	4151.64 MB/s	       0 B/op	       0 allocs/op
+BenchmarkTCPDownload/armon-16             	   72117	     15725 ns/op	4167.65 MB/s	       0 B/op	       0 allocs/op
+BenchmarkTCPDownload/armon-16             	   74421	     15289 ns/op	4286.59 MB/s	       0 B/op	       0 allocs/op
+BenchmarkTCPDownload/armon-16             	   71420	     14660 ns/op	4470.49 MB/s	       0 B/op	       0 allocs/op
+BenchmarkTCPDownload/armon-16             	   81819	     14575 ns/op	4496.47 MB/s	       0 B/op	       0 allocs/op
+BenchmarkTCPDownload/txthinking-16        	    4161	    297165 ns/op	 220.54 MB/s	       0 B/op	       0 allocs/op
+BenchmarkTCPDownload/txthinking-16        	    4039	    294138 ns/op	 222.81 MB/s	       0 B/op	       0 allocs/op
+BenchmarkTCPDownload/txthinking-16        	    3841	    300072 ns/op	 218.40 MB/s	       0 B/op	       0 allocs/op
+BenchmarkTCPDownload/txthinking-16        	    3754	    302725 ns/op	 216.49 MB/s	       0 B/op	       0 allocs/op
+BenchmarkTCPDownload/txthinking-16        	    3891	    309230 ns/op	 211.93 MB/s	       0 B/op	       0 allocs/op
+BenchmarkTCPDownload/txthinking-16        	    3844	    296307 ns/op	 221.18 MB/s	       0 B/op	       0 allocs/op
+BenchmarkTCPDownload/wzshiming-16         	   78993	     15183 ns/op	4316.44 MB/s	       0 B/op	       0 allocs/op
+BenchmarkTCPDownload/wzshiming-16         	   67033	     15026 ns/op	4361.46 MB/s	       0 B/op	       0 allocs/op
+BenchmarkTCPDownload/wzshiming-16         	   75804	     17179 ns/op	3814.86 MB/s	       0 B/op	       0 allocs/op
+BenchmarkTCPDownload/wzshiming-16         	   41740	     25103 ns/op	2610.72 MB/s	       0 B/op	       0 allocs/op
+BenchmarkTCPDownload/wzshiming-16         	   73105	     18123 ns/op	3616.13 MB/s	       0 B/op	       0 allocs/op
+BenchmarkTCPDownload/wzshiming-16         	   70605	     17191 ns/op	3812.23 MB/s	       0 B/op	       0 allocs/op
+BenchmarkTCPUploadParallel/direct-16      	  249452	      5449 ns/op	12027.06 MB/s	       0 B/op	       0 allocs/op
+BenchmarkTCPUploadParallel/direct-16      	  274728	      4345 ns/op	15083.03 MB/s	       0 B/op	       0 allocs/op
+BenchmarkTCPUploadParallel/direct-16      	  237058	      4794 ns/op	13669.45 MB/s	       0 B/op	       0 allocs/op
+BenchmarkTCPUploadParallel/direct-16      	  293893	      7349 ns/op	8918.16 MB/s	       0 B/op	       0 allocs/op
+BenchmarkTCPUploadParallel/direct-16      	  282968	      4615 ns/op	14201.06 MB/s	       0 B/op	       0 allocs/op
+BenchmarkTCPUploadParallel/direct-16      	  231832	      5494 ns/op	11928.54 MB/s	       0 B/op	       0 allocs/op
+BenchmarkTCPUploadParallel/go-s5-16       	  158124	      6535 ns/op	10028.65 MB/s	       0 B/op	       0 allocs/op
+BenchmarkTCPUploadParallel/go-s5-16       	  177278	      6094 ns/op	10753.37 MB/s	       0 B/op	       0 allocs/op
+BenchmarkTCPUploadParallel/go-s5-16       	  162040	      6292 ns/op	10415.87 MB/s	       0 B/op	       0 allocs/op
+BenchmarkTCPUploadParallel/go-s5-16       	  188180	      5479 ns/op	11960.81 MB/s	       0 B/op	       0 allocs/op
+BenchmarkTCPUploadParallel/go-s5-16       	  224427	      5226 ns/op	12539.96 MB/s	       0 B/op	       0 allocs/op
+BenchmarkTCPUploadParallel/go-s5-16       	  235591	      5976 ns/op	10966.82 MB/s	       0 B/op	       0 allocs/op
+BenchmarkTCPUploadParallel/things-go-16   	  223009	      6344 ns/op	10329.62 MB/s	       0 B/op	       0 allocs/op
+BenchmarkTCPUploadParallel/things-go-16   	  214005	      5602 ns/op	11699.41 MB/s	       0 B/op	       0 allocs/op
+BenchmarkTCPUploadParallel/things-go-16   	  210811	      5572 ns/op	11761.17 MB/s	       0 B/op	       0 allocs/op
+BenchmarkTCPUploadParallel/things-go-16   	  217906	      6122 ns/op	10704.72 MB/s	       0 B/op	       0 allocs/op
+BenchmarkTCPUploadParallel/things-go-16   	  184002	      6975 ns/op	9396.31 MB/s	       0 B/op	       0 allocs/op
+BenchmarkTCPUploadParallel/things-go-16   	  216740	      5668 ns/op	11561.85 MB/s	       0 B/op	       0 allocs/op
+BenchmarkTCPUploadParallel/armon-16       	  220813	      5935 ns/op	11042.13 MB/s	       0 B/op	       0 allocs/op
+BenchmarkTCPUploadParallel/armon-16       	  223840	      6006 ns/op	10912.11 MB/s	       0 B/op	       0 allocs/op
+BenchmarkTCPUploadParallel/armon-16       	  200390	      6554 ns/op	9999.33 MB/s	       0 B/op	       0 allocs/op
+BenchmarkTCPUploadParallel/armon-16       	  164301	      6911 ns/op	9483.20 MB/s	       0 B/op	       0 allocs/op
+BenchmarkTCPUploadParallel/armon-16       	  200906	      6804 ns/op	9631.75 MB/s	       0 B/op	       0 allocs/op
+BenchmarkTCPUploadParallel/armon-16       	  189703	      7760 ns/op	8445.63 MB/s	       0 B/op	       0 allocs/op
+BenchmarkTCPUploadParallel/txthinking-16  	   58365	     19845 ns/op	3302.41 MB/s	       0 B/op	       0 allocs/op
+BenchmarkTCPUploadParallel/txthinking-16  	   65710	     22447 ns/op	2919.64 MB/s	       0 B/op	       0 allocs/op
+BenchmarkTCPUploadParallel/txthinking-16  	   64096	     21326 ns/op	3073.00 MB/s	       0 B/op	       0 allocs/op
+BenchmarkTCPUploadParallel/txthinking-16  	   53848	     22619 ns/op	2897.38 MB/s	       0 B/op	       0 allocs/op
+BenchmarkTCPUploadParallel/txthinking-16  	   56494	     21865 ns/op	2997.25 MB/s	       0 B/op	       0 allocs/op
+BenchmarkTCPUploadParallel/txthinking-16  	   69146	     28031 ns/op	2337.97 MB/s	       0 B/op	       0 allocs/op
+BenchmarkTCPUploadParallel/wzshiming-16   	  155781	      6637 ns/op	9874.85 MB/s	       0 B/op	       0 allocs/op
+BenchmarkTCPUploadParallel/wzshiming-16   	  177363	      6826 ns/op	9600.85 MB/s	       0 B/op	       0 allocs/op
+BenchmarkTCPUploadParallel/wzshiming-16   	  191364	      8129 ns/op	8061.96 MB/s	       0 B/op	       0 allocs/op
+BenchmarkTCPUploadParallel/wzshiming-16   	  168582	      6694 ns/op	9789.55 MB/s	       0 B/op	       0 allocs/op
+BenchmarkTCPUploadParallel/wzshiming-16   	  183096	      6434 ns/op	10186.37 MB/s	       0 B/op	       0 allocs/op
+BenchmarkTCPUploadParallel/wzshiming-16   	  189844	      7582 ns/op	8643.11 MB/s	       0 B/op	       0 allocs/op
+BenchmarkUDPRoundTrip/direct-16           	   66753	     18601 ns/op	       0 B/op	       0 allocs/op
+BenchmarkUDPRoundTrip/direct-16           	   57333	     17776 ns/op	       0 B/op	       0 allocs/op
+BenchmarkUDPRoundTrip/direct-16           	   77816	     15701 ns/op	       0 B/op	       0 allocs/op
+BenchmarkUDPRoundTrip/direct-16           	   75321	     15543 ns/op	       0 B/op	       0 allocs/op
+BenchmarkUDPRoundTrip/direct-16           	   79600	     17483 ns/op	       0 B/op	       0 allocs/op
+BenchmarkUDPRoundTrip/direct-16           	   56913	     18940 ns/op	       0 B/op	       0 allocs/op
+BenchmarkUDPRoundTrip/go-s5-16            	   34269	     41560 ns/op	     128 B/op	       5 allocs/op
+BenchmarkUDPRoundTrip/go-s5-16            	   33464	     35065 ns/op	     124 B/op	       5 allocs/op
+BenchmarkUDPRoundTrip/go-s5-16            	   35542	     33590 ns/op	     127 B/op	       5 allocs/op
+BenchmarkUDPRoundTrip/go-s5-16            	   35202	     34439 ns/op	     127 B/op	       5 allocs/op
+BenchmarkUDPRoundTrip/go-s5-16            	   34581	     34014 ns/op	     128 B/op	       5 allocs/op
+BenchmarkUDPRoundTrip/go-s5-16            	   35244	     33994 ns/op	     127 B/op	       5 allocs/op
+BenchmarkUDPRoundTrip/things-go-16        	   38461	     31484 ns/op	     309 B/op	      13 allocs/op
+BenchmarkUDPRoundTrip/things-go-16        	   38662	     31145 ns/op	     307 B/op	      13 allocs/op
+BenchmarkUDPRoundTrip/things-go-16        	   37288	     31947 ns/op	     309 B/op	      13 allocs/op
+BenchmarkUDPRoundTrip/things-go-16        	   37728	     32946 ns/op	     310 B/op	      13 allocs/op
+BenchmarkUDPRoundTrip/things-go-16        	   34272	     33835 ns/op	     311 B/op	      13 allocs/op
+BenchmarkUDPRoundTrip/things-go-16        	   34102	     33432 ns/op	     316 B/op	      13 allocs/op
+BenchmarkUDPRoundTrip/txthinking-16       	   10000	    109919 ns/op	   66175 B/op	      18 allocs/op
+BenchmarkUDPRoundTrip/txthinking-16       	   10000	    111743 ns/op	   66175 B/op	      18 allocs/op
+BenchmarkUDPRoundTrip/txthinking-16       	    9972	    112343 ns/op	   66175 B/op	      18 allocs/op
+BenchmarkUDPRoundTrip/txthinking-16       	    9674	    112624 ns/op	   66175 B/op	      18 allocs/op
+BenchmarkUDPRoundTrip/txthinking-16       	    9110	    113250 ns/op	   66175 B/op	      18 allocs/op
+BenchmarkUDPRoundTrip/txthinking-16       	    9615	    112626 ns/op	   66175 B/op	      18 allocs/op
+BenchmarkUDPRoundTrip/wzshiming-16        	   38634	     31381 ns/op	     417 B/op	      20 allocs/op
+BenchmarkUDPRoundTrip/wzshiming-16        	   36952	     32419 ns/op	     416 B/op	      20 allocs/op
+BenchmarkUDPRoundTrip/wzshiming-16        	   36937	     32110 ns/op	     416 B/op	      20 allocs/op
+BenchmarkUDPRoundTrip/wzshiming-16        	   36694	     32611 ns/op	     415 B/op	      20 allocs/op
+BenchmarkUDPRoundTrip/wzshiming-16        	   37174	     32254 ns/op	     416 B/op	      20 allocs/op
+BenchmarkUDPRoundTrip/wzshiming-16        	   37063	     32298 ns/op	     415 B/op	      20 allocs/op
+BenchmarkUDPStream/direct-16              	  192706	      6485 ns/op	  39.48 MB/s	       0 B/op	       0 allocs/op
+BenchmarkUDPStream/direct-16              	  174322	      6371 ns/op	  40.18 MB/s	       0 B/op	       0 allocs/op
+BenchmarkUDPStream/direct-16              	  194804	      6130 ns/op	  41.76 MB/s	       0 B/op	       0 allocs/op
+BenchmarkUDPStream/direct-16              	  205378	      6231 ns/op	  41.09 MB/s	       0 B/op	       0 allocs/op
+BenchmarkUDPStream/direct-16              	  177270	      6208 ns/op	  41.23 MB/s	       0 B/op	       0 allocs/op
+BenchmarkUDPStream/direct-16              	  182594	      6415 ns/op	  39.91 MB/s	       0 B/op	       0 allocs/op
+BenchmarkUDPStream/go-s5-16               	  156382	      7407 ns/op	  34.56 MB/s	     125 B/op	       5 allocs/op
+BenchmarkUDPStream/go-s5-16               	  158019	      7089 ns/op	  36.11 MB/s	     122 B/op	       5 allocs/op
+BenchmarkUDPStream/go-s5-16               	  151584	      7192 ns/op	  35.59 MB/s	     122 B/op	       5 allocs/op
+BenchmarkUDPStream/go-s5-16               	  162446	      7392 ns/op	  34.63 MB/s	     125 B/op	       5 allocs/op
+BenchmarkUDPStream/go-s5-16               	  169131	      7164 ns/op	  35.73 MB/s	     124 B/op	       5 allocs/op
+BenchmarkUDPStream/go-s5-16               	  144920	      7113 ns/op	  35.99 MB/s	     125 B/op	       5 allocs/op
+BenchmarkUDPStream/things-go-16           	  158560	      7501 ns/op	  34.13 MB/s	     321 B/op	      13 allocs/op
+BenchmarkUDPStream/things-go-16           	  155398	      7972 ns/op	  32.11 MB/s	     324 B/op	      13 allocs/op
+BenchmarkUDPStream/things-go-16           	  156670	      7444 ns/op	  34.39 MB/s	     319 B/op	      13 allocs/op
+BenchmarkUDPStream/things-go-16           	  150422	      7827 ns/op	  32.71 MB/s	     323 B/op	      13 allocs/op
+BenchmarkUDPStream/things-go-16           	  155841	      7631 ns/op	  33.55 MB/s	     321 B/op	      13 allocs/op
+BenchmarkUDPStream/things-go-16           	  164451	      7596 ns/op	  33.70 MB/s	     323 B/op	      13 allocs/op
+BenchmarkUDPStream/txthinking-16          	   44737	     26994 ns/op	   9.48 MB/s	   66156 B/op	      18 allocs/op
+BenchmarkUDPStream/txthinking-16          	   42820	     28832 ns/op	   8.88 MB/s	   66137 B/op	      18 allocs/op
+BenchmarkUDPStream/txthinking-16          	   42297	     28996 ns/op	   8.83 MB/s	   66190 B/op	      18 allocs/op
+BenchmarkUDPStream/txthinking-16          	   27561	     38180 ns/op	   6.71 MB/s	   66182 B/op	      18 allocs/op
+BenchmarkUDPStream/txthinking-16          	   44878	     26571 ns/op	   9.63 MB/s	   66201 B/op	      18 allocs/op
+BenchmarkUDPStream/txthinking-16          	   45279	     26682 ns/op	   9.59 MB/s	   66165 B/op	      18 allocs/op
+BenchmarkUDPStream/wzshiming-16           	   84432	     14204 ns/op	  18.02 MB/s	     408 B/op	      20 allocs/op
+BenchmarkUDPStream/wzshiming-16           	   84985	     14129 ns/op	  18.12 MB/s	     408 B/op	      20 allocs/op
+BenchmarkUDPStream/wzshiming-16           	   83695	     13981 ns/op	  18.31 MB/s	     408 B/op	      20 allocs/op
+BenchmarkUDPStream/wzshiming-16           	   86644	     13916 ns/op	  18.40 MB/s	     408 B/op	      19 allocs/op
+BenchmarkUDPStream/wzshiming-16           	   87919	     13848 ns/op	  18.49 MB/s	     408 B/op	      20 allocs/op
+BenchmarkUDPStream/wzshiming-16           	   88490	     13617 ns/op	  18.80 MB/s	     408 B/op	      19 allocs/op
+BenchmarkUDPFlood/direct-16               	  256720	      4769 ns/op	    209659 delivered/s	         0.001948 lost-%	       0 B/op	       0 allocs/op
+BenchmarkUDPFlood/direct-16               	  261742	      4750 ns/op	    210509 delivered/s	         0 lost-%	       0 B/op	       0 allocs/op
+BenchmarkUDPFlood/direct-16               	  257451	      4845 ns/op	    206380 delivered/s	         0 lost-%	       0 B/op	       0 allocs/op
+BenchmarkUDPFlood/direct-16               	  249044	      4811 ns/op	    207856 delivered/s	         0 lost-%	       0 B/op	       0 allocs/op
+BenchmarkUDPFlood/direct-16               	  212952	      4903 ns/op	    203944 delivered/s	         0 lost-%	       0 B/op	       0 allocs/op
+BenchmarkUDPFlood/direct-16               	  256950	      4791 ns/op	    208712 delivered/s	         0 lost-%	       0 B/op	       0 allocs/op
+BenchmarkUDPFlood/go-s5-16                	  236919	      5448 ns/op	    157874 delivered/s	        13.98 lost-%	      60 B/op	       2 allocs/op
+BenchmarkUDPFlood/go-s5-16                	  233647	      5387 ns/op	    159913 delivered/s	        13.84 lost-%	      61 B/op	       2 allocs/op
+BenchmarkUDPFlood/go-s5-16                	  240765	      4971 ns/op	    173178 delivered/s	        13.89 lost-%	      61 B/op	       2 allocs/op
+BenchmarkUDPFlood/go-s5-16                	  220570	      5167 ns/op	    165600 delivered/s	        14.42 lost-%	      61 B/op	       2 allocs/op
+BenchmarkUDPFlood/go-s5-16                	  236290	      5839 ns/op	    145377 delivered/s	        15.10 lost-%	      61 B/op	       2 allocs/op
+BenchmarkUDPFlood/go-s5-16                	  141092	      8179 ns/op	     93132 delivered/s	        23.81 lost-%	      61 B/op	       2 allocs/op
+BenchmarkUDPFlood/things-go-16            	  207637	      5895 ns/op	    125330 delivered/s	        26.11 lost-%	     195 B/op	       8 allocs/op
+BenchmarkUDPFlood/things-go-16            	  233556	      5335 ns/op	    135796 delivered/s	        27.54 lost-%	     191 B/op	       7 allocs/op
+BenchmarkUDPFlood/things-go-16            	  196552	      5215 ns/op	    137996 delivered/s	        28.01 lost-%	     190 B/op	       7 allocs/op
+BenchmarkUDPFlood/things-go-16            	  214683	      5066 ns/op	    143536 delivered/s	        27.27 lost-%	     191 B/op	       7 allocs/op
+BenchmarkUDPFlood/things-go-16            	  248184	      5100 ns/op	    144327 delivered/s	        26.38 lost-%	     194 B/op	       8 allocs/op
+BenchmarkUDPFlood/things-go-16            	  208605	      5572 ns/op	    130198 delivered/s	        27.44 lost-%	     191 B/op	       7 allocs/op
+BenchmarkUDPFlood/txthinking-16           	  114434	     10990 ns/op	     43337 delivered/s	        52.36 lost-%	   31268 B/op	       5 allocs/op
+BenchmarkUDPFlood/txthinking-16           	  105014	     10828 ns/op	     43762 delivered/s	        52.60 lost-%	   31098 B/op	       5 allocs/op
+BenchmarkUDPFlood/txthinking-16           	  105483	     11375 ns/op	     41528 delivered/s	        52.74 lost-%	   30997 B/op	       5 allocs/op
+BenchmarkUDPFlood/txthinking-16           	   99327	     11797 ns/op	     39988 delivered/s	        52.82 lost-%	   30942 B/op	       5 allocs/op
+BenchmarkUDPFlood/txthinking-16           	  110826	     10652 ns/op	     46683 delivered/s	        50.26 lost-%	   32646 B/op	       5 allocs/op
+BenchmarkUDPFlood/txthinking-16           	  111594	     10829 ns/op	     48336 delivered/s	        47.64 lost-%	   34366 B/op	       6 allocs/op
+BenchmarkUDPFlood/wzshiming-16            	  247177	      5119 ns/op	    140498 delivered/s	        28.05 lost-%	     178 B/op	       7 allocs/op
+BenchmarkUDPFlood/wzshiming-16            	  244743	      5281 ns/op	    134462 delivered/s	        28.98 lost-%	     177 B/op	       7 allocs/op
+BenchmarkUDPFlood/wzshiming-16            	  215071	      5287 ns/op	    136981 delivered/s	        27.57 lost-%	     180 B/op	       8 allocs/op
+BenchmarkUDPFlood/wzshiming-16            	  258801	      5107 ns/op	    140419 delivered/s	        28.27 lost-%	     179 B/op	       7 allocs/op
+BenchmarkUDPFlood/wzshiming-16            	  227234	      5245 ns/op	    137323 delivered/s	        27.97 lost-%	     178 B/op	       7 allocs/op
+BenchmarkUDPFlood/wzshiming-16            	  227422	      5248 ns/op	    136579 delivered/s	        28.31 lost-%	     177 B/op	       7 allocs/op
+PASS
+ok  	github.com/AeonDave/go-s5/bench/compare	259.065s
+goos: linux
+goarch: amd64
+pkg: github.com/AeonDave/go-s5/bench/compare
+cpu: AMD Ryzen 7 5800X 8-Core Processor             
+BenchmarkIdleTunnels/direct-16         	       1	    298701 ns/op	         1.000 goroutines/tunnel	      1439 heap-B/tunnel	      2195 stack-B/tunnel
+BenchmarkIdleTunnels/direct-16         	       1	    298701 ns/op	         1.000 goroutines/tunnel	      1439 heap-B/tunnel	      2195 stack-B/tunnel
+BenchmarkIdleTunnels/direct-16         	       1	    298701 ns/op	         1.000 goroutines/tunnel	      1439 heap-B/tunnel	      2195 stack-B/tunnel
+BenchmarkIdleTunnels/go-s5-16          	       1	    495720 ns/op	         3.000 goroutines/tunnel	      4081 heap-B/tunnel	     13107 stack-B/tunnel
+BenchmarkIdleTunnels/go-s5-16          	       1	    495720 ns/op	         3.000 goroutines/tunnel	      4081 heap-B/tunnel	     13107 stack-B/tunnel
+BenchmarkIdleTunnels/go-s5-16          	       1	    495720 ns/op	         3.000 goroutines/tunnel	      4081 heap-B/tunnel	     13107 stack-B/tunnel
+BenchmarkIdleTunnels/things-go-16      	       1	    490876 ns/op	         4.000 goroutines/tunnel	     67968 heap-B/tunnel	     17465 stack-B/tunnel
+BenchmarkIdleTunnels/things-go-16      	       1	    490876 ns/op	         4.000 goroutines/tunnel	     67968 heap-B/tunnel	     17465 stack-B/tunnel
+BenchmarkIdleTunnels/things-go-16      	       1	    490876 ns/op	         4.000 goroutines/tunnel	     67968 heap-B/tunnel	     17465 stack-B/tunnel
+BenchmarkIdleTunnels/armon-16          	       1	    489505 ns/op	         4.000 goroutines/tunnel	      1919 heap-B/tunnel	     15139 stack-B/tunnel
+BenchmarkIdleTunnels/armon-16          	       1	    489505 ns/op	         4.000 goroutines/tunnel	      1919 heap-B/tunnel	     15139 stack-B/tunnel
+BenchmarkIdleTunnels/armon-16          	       1	    489505 ns/op	         4.000 goroutines/tunnel	      1919 heap-B/tunnel	     15139 stack-B/tunnel
+BenchmarkIdleTunnels/txthinking-16     	       1	    452730 ns/op	         3.000 goroutines/tunnel	      5592 heap-B/tunnel	      4096 stack-B/tunnel
+BenchmarkIdleTunnels/txthinking-16     	       1	    452730 ns/op	         3.000 goroutines/tunnel	      5592 heap-B/tunnel	      4096 stack-B/tunnel
+BenchmarkIdleTunnels/txthinking-16     	       1	    452730 ns/op	         3.000 goroutines/tunnel	      5592 heap-B/tunnel	      4096 stack-B/tunnel
+BenchmarkIdleTunnels/wzshiming-16      	       1	    578019 ns/op	         4.000 goroutines/tunnel	      1878 heap-B/tunnel	     18711 stack-B/tunnel
+BenchmarkIdleTunnels/wzshiming-16      	       1	    578019 ns/op	         4.000 goroutines/tunnel	      1878 heap-B/tunnel	     18711 stack-B/tunnel
+BenchmarkIdleTunnels/wzshiming-16      	       1	    578019 ns/op	         4.000 goroutines/tunnel	      1878 heap-B/tunnel	     18711 stack-B/tunnel
+PASS
+ok  	github.com/AeonDave/go-s5/bench/compare	3.005s

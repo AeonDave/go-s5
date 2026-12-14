@@ -21,7 +21,6 @@ func TestUDP_Associate_BindIPUsed(t *testing.T) {
 	// control TCP still on IPv4; configure UDP bind to IPv6
 	listen, stop := startSocks5(t,
 		server.WithLogger(server.NewLogger(log.New(os.Stdout, "socks5: ", log.LstdFlags))),
-		server.WithUseBindIpBaseResolveAsUdpAddr(true),
 		server.WithBindIP(loc6),
 	)
 	defer stop()

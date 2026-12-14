@@ -5,7 +5,8 @@ package socks5_test
 //	go test -bench . -benchmem -run xxx ./test/
 //
 // TCP relay throughput is reported as MB/s (b.SetBytes); the UDP benchmark
-// reports one full proxied round trip per op.
+// reports one full proxied round trip per op, and the tunnel benchmark one
+// complete CONNECT lifecycle.
 
 import (
 	"context"
@@ -52,6 +53,60 @@ func benchConnect(b *testing.B, socksAddr, destAddr string) net.Conn {
 		b.Fatal(err)
 	}
 	return conn
+}
+
+// BenchmarkConnectTunnel measures a whole short-lived tunnel: dial the proxy,
+// negotiate, CONNECT, exchange a 4-byte echo and close. B/op and allocs/op
+// cover the client, the proxy and the echo backend.
+func BenchmarkConnectTunnel(b *testing.B) {
+	backend, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		b.Fatal(err)
+	}
+	defer func() { _ = backend.Close() }()
+	go func() {
+		for {
+			c, err := backend.Accept()
+			if err != nil {
+				return
+			}
+			go func(c net.Conn) {
+				defer func() { _ = c.Close() }()
+				var buf [64]byte
+				for {
+					n, err := c.Read(buf[:])
+					if err != nil {
+						return
+					}
+					if _, err = c.Write(buf[:n]); err != nil {
+						return
+					}
+				}
+			}(c)
+		}
+	}()
+
+	socksAddr, stop := benchServer(b)
+	defer stop()
+
+	port := backend.Addr().(*net.TCPAddr).Port
+	// NoAuth greeting, CONNECT 127.0.0.1:port and the payload in one write.
+	request := []byte{5, 1, 0, 5, 1, 0, 1, 127, 0, 0, 1, byte(port >> 8), byte(port), 'p', 'i', 'n', 'g'}
+	response := make([]byte, 2+10+4)
+	b.ReportAllocs()
+	for b.Loop() {
+		conn, err := net.Dial("tcp", socksAddr)
+		if err != nil {
+			b.Fatal(err)
+		}
+		if _, err = conn.Write(request); err != nil {
+			b.Fatal(err)
+		}
+		if _, err = io.ReadFull(conn, response); err != nil {
+			b.Fatal(err)
+		}
+		_ = conn.Close()
+	}
 }
 
 // BenchmarkTCPRelay measures CONNECT tunnel throughput: 64 KiB writes against

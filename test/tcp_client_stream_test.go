@@ -69,7 +69,7 @@ func TestClientConnectStreamHelpers(t *testing.T) {
 }
 
 func TestTCPStreamRelayAndValidation(t *testing.T) {
-	_, err := client.NewTCPStream(nil)
+	_, err := ctcp.NewStream(nil)
 	require.Error(t, err)
 
 	leftA, leftB := net.Pipe()

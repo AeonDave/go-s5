@@ -27,9 +27,16 @@ func NewPermitNone() RuleSet {
 	return &PermitCommand{}
 }
 
-// NewPermitAll returns a RuleSet that allows CONNECT, BIND and UDP ASSOCIATE.
+type permitAll struct{}
+
+func (permitAll) Allow(ctx context.Context, _ *handler.Request) (context.Context, bool) {
+	return ctx, true
+}
+
+// NewPermitAll returns a RuleSet that allows every command the server
+// handles, including extension commands.
 func NewPermitAll() RuleSet {
-	return &PermitCommand{true, true, true}
+	return permitAll{}
 }
 
 // NewPermitConnAndAss returns a RuleSet that allows CONNECT and UDP

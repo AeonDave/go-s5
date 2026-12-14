@@ -7,6 +7,11 @@ import (
 	"net/netip"
 )
 
+const (
+	udpBatchSize    = 1
+	udpBatchInitial = 1
+)
+
 // udpBatchConn is the portable fallback: one datagram per call using the
 // allocation-free AddrPort read/write methods. The shape matches the Linux
 // recvmmsg/sendmmsg implementation so callers share a single code path.

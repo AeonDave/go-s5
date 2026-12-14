@@ -2,6 +2,8 @@ package server
 
 import (
 	"sync/atomic"
+
+	"github.com/AeonDave/go-s5/handler"
 )
 
 // RejectReason explains why the accept loop refused a connection before the
@@ -37,10 +39,12 @@ type Metrics interface {
 	Request(command byte)
 	// RequestDone is called when the request finishes; err is nil on success.
 	RequestDone(command byte, err error)
-	// RelayBytes reports payload bytes moved by the proxy: once per finished
-	// CONNECT/BIND tunnel (both directions summed) and once per relayed UDP
-	// batch. The sum over time is total relayed traffic.
-	RelayBytes(n int64)
+	// RelayBytes reports payload bytes moved for req: sent from the client
+	// to its destination, received in the opposite direction. It is called
+	// once per finished CONNECT/BIND tunnel and once per relayed UDP batch.
+	// req carries the client's address and authentication for per-user
+	// accounting; its Reader must not be used.
+	RelayBytes(req *handler.Request, sent, received int64)
 }
 
 // CounterMetrics is a ready-to-use Metrics implementation backed by atomic
@@ -85,7 +89,9 @@ func (m *CounterMetrics) RequestDone(_ byte, err error) {
 }
 
 // RelayBytes implements Metrics.
-func (m *CounterMetrics) RelayBytes(n int64) { m.relayedBytes.Add(n) }
+func (m *CounterMetrics) RelayBytes(_ *handler.Request, sent, received int64) {
+	m.relayedBytes.Add(sent + received)
+}
 
 // Snapshot returns a consistent-enough copy of all counters for reporting.
 func (m *CounterMetrics) Snapshot() MetricsSnapshot {

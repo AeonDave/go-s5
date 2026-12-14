@@ -39,5 +39,7 @@ func ParseRequest(bufConn io.Reader) (*Request, error) {
 	if err != nil {
 		return nil, err
 	}
-	return &Request{Request: hd, RawDestAddr: &hd.DstAddr, Reader: bufConn}, nil
+	req := &Request{Request: hd, Reader: bufConn}
+	req.RawDestAddr = &req.DstAddr
+	return req, nil
 }

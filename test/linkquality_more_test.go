@@ -10,6 +10,15 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
+func TestLinkQuality_SubMillisecondRTT(t *testing.T) {
+	score := func(rtt time.Duration) int {
+		tr := linkquality.NewTracker(linkquality.Metadata{})
+		tr.RecordProbe(rtt, nil)
+		return tr.Score()
+	}
+	require.GreaterOrEqual(t, score(500*time.Microsecond), score(time.Millisecond))
+}
+
 func TestLinkQuality_ScoreAndState(t *testing.T) {
 	tr := linkquality.NewTracker(linkquality.Metadata{Name: "test", Kind: linkquality.EndpointTCP})
 

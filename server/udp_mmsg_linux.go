@@ -3,11 +3,17 @@
 package server
 
 import (
+	"io"
 	"net"
 	"net/netip"
 
 	"golang.org/x/net/ipv4"
 	"golang.org/x/net/ipv6"
+)
+
+const (
+	udpBatchSize    = 8
+	udpBatchInitial = 2
 )
 
 // udpBatchConn wraps a *net.UDPConn with recvmmsg/sendmmsg-based batched I/O
@@ -94,7 +100,7 @@ func (b *udpBatchConn) writeBatch(packets [][]byte, addr *net.UDPAddr) error {
 			return err
 		}
 		if n <= 0 {
-			n = 1 // defensive: never spin
+			return io.ErrNoProgress
 		}
 		sent += n
 	}

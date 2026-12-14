@@ -16,7 +16,7 @@ func (sf *Server) handleConnect(ctx context.Context, writer io.Writer, request *
 		if err := SendReply(writer, resp, nil); err != nil {
 			return fmt.Errorf(fmtFailedSendReply, err)
 		}
-		return fmt.Errorf("connect to %v failed, %v", request.RawDestAddr, err)
+		return fmt.Errorf("connect to %v failed: %w", request.RawDestAddr, err)
 	}
 	defer sf.closeIgnoreErr("target", target)
 
@@ -24,5 +24,5 @@ func (sf *Server) handleConnect(ctx context.Context, writer io.Writer, request *
 		return fmt.Errorf(fmtFailedSendReply, err)
 	}
 
-	return sf.proxyDuplex(target, request.Reader, writer, target)
+	return sf.proxyDuplex(ctx, target, writer, request)
 }

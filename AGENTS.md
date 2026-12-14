@@ -1,7 +1,7 @@
 # go-s5 AGENTS.md
 
 ## Dev environment tips
-- Go 1.24+ is required; module root exports `server`, `client`, and `protocol` packages.
+- Go 1.25+ is required; module root exports `server`, `client`, and `protocol` packages.
 - Fast manual checks: `go build ./cmd/s5` then run `./s5 server -listen :1080 [...]` and `./s5 dial -socks 127.0.0.1:1080 -dest example.com:80 -stdio`.
 - Use `go mod tidy` to clean up dependencies after adding or removing imports.
 - Check the `go.mod` file to confirm module name and dependencies.
@@ -41,7 +41,7 @@
 
 ## Networking & Performance Expectations
 - Respect context deadlines everywhere: server sets handshake deadlines and cancels per-connection goroutines when contexts fire.
-- Duplex proxying uses pooled buffers (`internal/buffer/pool.go`) plus `io.WriterTo`/`io.ReaderFrom` fast paths—reuse `Server.borrowBuf`/`Server.proxyDuplex`.
+- Duplex proxying uses pooled buffers (`internal/buffer/pool.go`) plus `io.WriterTo`/`io.ReaderFrom` fast paths—reuse `Server.Proxy`/`Server.proxyDuplex`, which keep `splice(2)` where `canSplice` allows it and pool every other copy.
 - UDP associate enforces peer caps, idle GC, and drops fragmented datagrams by design.
 - BIND flows expect two replies and optional peer validation; coordinate with tests in `test/bind_*.go`.
 

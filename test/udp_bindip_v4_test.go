@@ -19,7 +19,6 @@ func TestUDP_Associate_BindIPv4Used(t *testing.T) {
 	loc4 := net.ParseIP("127.0.0.1")
 	listen, stop := startSocks5(t,
 		server.WithLogger(server.NewLogger(log.New(os.Stdout, "socks5: ", log.LstdFlags))),
-		server.WithUseBindIpBaseResolveAsUdpAddr(true),
 		server.WithBindIP(loc4),
 	)
 	defer stop()

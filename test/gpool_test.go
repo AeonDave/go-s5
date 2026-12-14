@@ -64,6 +64,7 @@ func Test_GPool_Submit_IsUsed(t *testing.T) {
 	_, err = io.ReadFull(c, out)
 	require.NoError(t, err)
 
-	// By now, ServeConn + two proxy copies should have submitted via the pool
-	require.GreaterOrEqual(t, atomic.LoadInt32(&pool.n), int32(2))
+	// Nested submissions would deadlock a saturated pool: the worker waits
+	// for relay work queued behind itself.
+	require.Equal(t, int32(1), atomic.LoadInt32(&pool.n))
 }

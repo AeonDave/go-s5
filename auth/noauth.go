@@ -16,6 +16,8 @@ func (a NoAuthAuthenticator) GetCode() uint8 { return protocol.MethodNoAuth }
 // Authenticate implements Authenticator: it acknowledges the method and
 // returns an empty AContext.
 func (a NoAuthAuthenticator) Authenticate(_ io.Reader, writer io.Writer, _ string) (*AContext, error) {
-	_, err := writer.Write([]byte{protocol.VersionSocks5, protocol.MethodNoAuth})
-	return &AContext{Method: protocol.MethodNoAuth, Payload: map[string]string{}}, err
+	if err := protocol.WriteFrame(writer, []byte{protocol.VersionSocks5, protocol.MethodNoAuth}); err != nil {
+		return nil, err
+	}
+	return &AContext{Method: protocol.MethodNoAuth, Payload: map[string]string{}}, nil
 }

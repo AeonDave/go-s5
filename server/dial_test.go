@@ -1,4 +1,4 @@
-package socks5_test
+package server
 
 import (
 	"context"
@@ -9,11 +9,7 @@ import (
 	"testing"
 
 	"github.com/AeonDave/go-s5/internal/protocol"
-	_ "unsafe"
 )
-
-//go:linkname mapConnectDialError github.com/AeonDave/go-s5/server.mapConnectDialError
-func mapConnectDialError(error) uint8
 
 type fakeNetError struct {
 	msg     string

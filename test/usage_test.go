@@ -96,7 +96,7 @@ func Example_options_dialsAndTimeouts() {
 // Example demonstrating UDP/BIND tuning knobs.
 func Example_options_udpAndBind() {
 	srv := server.New(
-		server.WithUseBindIpBaseResolveAsUdpAddr(true),
+		server.WithBindIP(net.IPv4(127, 0, 0, 1)),
 		server.WithBindAcceptTimeout(500*time.Millisecond),
 		server.WithBindPeerCheckIPOnly(true),
 		server.WithUDPAssociateLimits(1024, 2*time.Minute),

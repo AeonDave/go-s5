@@ -1,8 +1,6 @@
 package protocol
 
-import (
-	"io"
-)
+import "io"
 
 type MethodRequest struct {
 	Ver      byte
@@ -11,6 +9,9 @@ type MethodRequest struct {
 }
 
 func NewMethodRequest(ver byte, methods []byte) MethodRequest {
+	if len(methods) > 255 {
+		methods = methods[:255]
+	}
 	return MethodRequest{
 		Ver:      ver,
 		NMethods: byte(len(methods)),
@@ -24,13 +25,20 @@ func ParseMethodRequest(r io.Reader) (mr MethodRequest, err error) {
 		return
 	}
 	mr.Ver, mr.NMethods = tmp[0], tmp[1]
+	if mr.Ver != VersionSocks5 {
+		return mr, ErrNotSupportVersion
+	}
 	mr.Methods = make([]byte, mr.NMethods)
 	_, err = io.ReadFull(r, mr.Methods)
 	return
 }
 
 func (sf MethodRequest) Bytes() []byte {
-	return append([]byte{sf.Ver, sf.NMethods}, sf.Methods...)
+	n := int(sf.NMethods)
+	if n > len(sf.Methods) {
+		n = len(sf.Methods)
+	}
+	return append([]byte{sf.Ver, byte(n)}, sf.Methods[:n]...)
 }
 
 type MethodReply struct {
@@ -44,5 +52,8 @@ func ParseMethodReply(r io.Reader) (mr MethodReply, err error) {
 		return
 	}
 	mr.Ver, mr.Method = tmp[0], tmp[1]
+	if mr.Ver != VersionSocks5 {
+		return mr, ErrNotSupportVersion
+	}
 	return
 }

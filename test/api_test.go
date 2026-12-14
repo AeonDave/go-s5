@@ -234,9 +234,7 @@ func TestClientUDPAssociate(t *testing.T) {
 
 	ua, _, err := cli.UDPAssociate(ctx, conn)
 	require.NoError(t, err)
-	defer func(ua *client.UDPAssociation) {
-		_ = ua.Close()
-	}(ua)
+	defer ua.Close()
 
 	dst, err := protocol.ParseAddrSpec(udpEchoAddr)
 	require.NoError(t, err)

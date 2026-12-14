@@ -18,10 +18,10 @@ import (
 	"log"
 	"maps"
 	"net"
+	"net/netip"
 	"slices"
 	"strings"
 	"sync"
-	"sync/atomic"
 	"time"
 
 	"github.com/AeonDave/go-s5/auth"
@@ -34,8 +34,10 @@ import (
 )
 
 // GPool is a goroutine pool abstraction (e.g. ants). When installed with
-// WithGPool, request handling is submitted to the pool instead of spawning a
-// goroutine per task; a Submit error falls back to `go`.
+// WithGPool, each admitted connection is submitted once. Its relay work never
+// queues behind that connection. Submit must return promptly and either run
+// f exactly once asynchronously or return an error without queuing it.
+// An error falls back to a goroutine.
 type GPool interface {
 	Submit(f func()) error
 }
@@ -58,88 +60,145 @@ const (
 // ASSOCIATE. Construct it with New and the With* options; the zero value is
 // not usable. All exported methods are safe for concurrent use.
 type Server struct {
-	authMethods                   []auth.Authenticator
-	credentials                   auth.CredentialStore
-	resolver                      resolver.NameResolver
-	rules                         rules.RuleSet
-	rewriter                      handler.AddressRewriter
-	bindIP                        net.IP
-	useBindIpBaseResolveAsUdpAddr bool
-	logger                        Logger
-	dial                          func(ctx context.Context, network, addr string) (net.Conn, error)
-	dialWithRequest               func(ctx context.Context, network, addr string, request *handler.Request) (net.Conn, error)
-	bufferPool                    buffer.BufPool
-	gPool                         GPool
-	userConnectHandle             func(ctx context.Context, writer io.Writer, request *handler.Request) error
-	userBindHandle                func(ctx context.Context, writer io.Writer, request *handler.Request) error
-	userAssociateHandle           func(ctx context.Context, writer io.Writer, request *handler.Request) error
-	userConnectMiddlewares        handler.MiddlewareChain
-	userBindMiddlewares           handler.MiddlewareChain
-	userAssociateMiddlewares      handler.MiddlewareChain
-	bindAcceptTimeout             time.Duration
-	bindPeerCheckIPOnly           bool
-	handshakeTimeout              time.Duration
-	tcpKeepAlivePeriod            time.Duration
-	dialer                        *net.Dialer
-	udpMaxPeers                   int
-	udpIdleTimeout                time.Duration
-	logConnections                bool
-	baseContext                   func(net.Listener) context.Context
-	connContext                   func(ctx context.Context, conn net.Conn) context.Context
-	connStateHook                 func(net.Conn, ConnState)
-	connMetadata                  func(net.Conn) map[string]string
+	authMethods         []auth.Authenticator
+	credentials         auth.CredentialStore
+	resolver            resolver.NameResolver
+	rules               rules.RuleSet
+	rewriter            handler.AddressRewriter
+	bindIP              net.IP
+	logger              Logger
+	dial                func(ctx context.Context, network, addr string) (net.Conn, error)
+	dialWithRequest     func(ctx context.Context, network, addr string, request *handler.Request) (net.Conn, error)
+	tcpBuffers          BufferPool
+	udpBuffers          BufferPool
+	gPool               GPool
+	bindAcceptTimeout   time.Duration
+	bindPeerCheckIPOnly bool
+	handshakeTimeout    time.Duration
+	tcpKeepAlivePeriod  time.Duration
+	dialer              *net.Dialer
+	udpMaxPeers         int
+	udpIdleTimeout      time.Duration
+	logConnections      bool
+	baseContext         func(net.Listener) context.Context
+	connContext         func(ctx context.Context, conn net.Conn) context.Context
+	connStateHook       func(net.Conn, ConnState)
+	connMetadata        func(net.Conn) map[string]string
 
 	linkTracker    *linkquality.Tracker
-	activeConns    atomic.Int64
 	maxConnections int
 	rateLimiter    *ipRateLimiter
 	metrics        Metrics
 	dialFQDN       bool
+	tcpIdleTimeout time.Duration
+	udpFullCone    bool
+	advertiseIP    netip.Addr
+	bindPorts      [2]uint16 // first and last, inclusive; zero first means any
 
-	// Precomputed command handler chains (set once in New).
-	connectHandler   handler.Handler
-	bindHandler      handler.Handler
-	associateHandler handler.Handler
+	// Read-only once New returns, so the serving path needs no lock.
+	handlers    map[byte]handler.Handler
+	middlewares map[byte]handler.MiddlewareChain
+	outbound    func(ctx context.Context, network, addr string, req *handler.Request) (net.Conn, error)
 
-	mu         sync.Mutex
-	listeners  map[net.Listener]context.CancelFunc
-	inShutdown atomic.Bool
+	mu          sync.Mutex
+	listeners   map[*listenerState]struct{}
+	activeConns int
+	stopping    chan struct{}
+	drained     chan struct{}
 }
 
 // ErrServerClosed is returned by Serve, ServeContext, ListenAndServe and
 // ListenAndServeTLS after a call to Shutdown or Close.
 var ErrServerClosed = errors.New("socks5: server closed")
 
-// bufioReaderPool recycles per-connection handshake readers. A reader is
-// returned to the pool only after the whole request lifecycle ends, so
-// handler.Request.Reader must not be retained past the request (same contract
-// as net/http request bodies).
-var bufioReaderPool sync.Pool
-
-func newBufioReader(r io.Reader) *bufio.Reader {
-	if v := bufioReaderPool.Get(); v != nil {
-		br := v.(*bufio.Reader)
-		br.Reset(r)
-		return br
-	}
-	return bufio.NewReader(r)
+// connReader is the per-connection reader handed to handlers as
+// Request.Reader. It buffers the handshake, where the client sends several
+// small messages, and reads the connection directly afterwards: a tunnel gains
+// nothing from a second copy, and its buffer returns to the pool instead of
+// idling for the life of the tunnel. A connReader is recycled when the request
+// ends, so Request.Reader must not be retained past it (the contract of
+// net/http request bodies).
+type connReader struct {
+	conn   net.Conn
+	br     *bufio.Reader // nil once drained after the handshake
+	direct bool          // the request is parsed: stop buffering
 }
 
-func putBufioReader(br *bufio.Reader) {
-	br.Reset(nil)
-	bufioReaderPool.Put(br)
+var (
+	connReaderPool = sync.Pool{New: func() any { return new(connReader) }}
+	bufioPool      = sync.Pool{New: func() any { return bufio.NewReader(nil) }}
+)
+
+func newConnReader(conn net.Conn) *connReader {
+	cr := connReaderPool.Get().(*connReader)
+	cr.conn, cr.br, cr.direct = conn, bufioPool.Get().(*bufio.Reader), false
+	cr.br.Reset(conn)
+	return cr
+}
+
+func putConnReader(cr *connReader) {
+	cr.releaseBuffer()
+	cr.conn = nil
+	connReaderPool.Put(cr)
+}
+
+func (cr *connReader) releaseBuffer() {
+	if cr.br != nil {
+		cr.br.Reset(nil)
+		bufioPool.Put(cr.br)
+		cr.br = nil
+	}
+}
+
+func (cr *connReader) Read(p []byte) (int, error) {
+	if cr.br != nil {
+		if !cr.direct || cr.br.Buffered() > 0 {
+			return cr.br.Read(p)
+		}
+		cr.releaseBuffer()
+	}
+	return cr.conn.Read(p)
+}
+
+// replay forwards to dst the bytes the handshake read beyond the request and
+// leaves the reader unbuffered.
+func (cr *connReader) replay(dst io.Writer) (int64, error) {
+	if cr.br == nil {
+		return 0, nil
+	}
+	ahead, _ := cr.br.Peek(cr.br.Buffered())
+	n := int64(len(ahead))
+	var err error
+	if n > 0 {
+		err = protocol.WriteFrame(dst, ahead)
+	}
+	cr.releaseBuffer()
+	if err != nil {
+		return 0, err
+	}
+	return n, nil
 }
 
 // New builds a Server with the given options. Without WithCredential or
 // WithAuthMethods the server accepts unauthenticated clients (NoAuth).
 func New(opts ...Option) *Server {
 	srv := &Server{
-		authMethods: []auth.Authenticator{},
-		bufferPool:  buffer.NewPool(32 * 1024),
-		resolver:    resolver.DNSResolver{},
-		rules:       rules.NewPermitAll(),
-		logger:      NewLogger(log.New(io.Discard, "socks5: ", log.LstdFlags)),
+		listeners:  make(map[*listenerState]struct{}),
+		stopping:   make(chan struct{}),
+		tcpBuffers: buffer.NewPool(tcpBufferSize),
+		udpBuffers: buffer.NewPool(udpBufferSize),
+		resolver:   resolver.DNSResolver{},
+		rules:      rules.NewPermitAll(),
+		// Per-flow sockets must not pile up for the life of an association.
+		udpIdleTimeout: 2 * time.Minute,
+		logger:         NewLogger(log.New(io.Discard, "socks5: ", log.LstdFlags)),
 	}
+	srv.handlers = map[byte]handler.Handler{
+		protocol.CommandConnect:   srv.handleConnect,
+		protocol.CommandBind:      srv.handleBind,
+		protocol.CommandAssociate: srv.handleAssociate,
+	}
+	srv.middlewares = make(map[byte]handler.MiddlewareChain)
 
 	for _, opt := range opts {
 		opt(srv)
@@ -153,8 +212,14 @@ func New(opts ...Option) *Server {
 		}
 	}
 
-	srv.buildHandlers()
-
+	for command, chain := range srv.middlewares {
+		if last := srv.handlers[command]; last != nil {
+			srv.handlers[command] = func(ctx context.Context, w io.Writer, req *handler.Request) error {
+				return chain.Execute(ctx, w, req, last)
+			}
+		}
+	}
+	srv.outbound = srv.outboundDialer()
 	return srv
 }
 
@@ -185,171 +250,6 @@ func (sf *Server) Serve(l net.Listener) error {
 	return sf.ServeContext(context.Background(), l)
 }
 
-// ServeContext serves SOCKS5 on l until ctx is done, Shutdown/Close is called,
-// or an unrecoverable error occurs. Canceling ctx tears down every active
-// connection; Shutdown lets in-flight connections finish.
-func (sf *Server) ServeContext(ctx context.Context, l net.Listener) error {
-	if sf.inShutdown.Load() {
-		return ErrServerClosed
-	}
-	if ctx == nil {
-		ctx = context.Background()
-	}
-	if sf.baseContext != nil {
-		if base := sf.baseContext(l); base != nil {
-			ctx = base
-		}
-	}
-	connCtx, cancelConns := context.WithCancel(ctx)
-	sf.registerListener(l, cancelConns)
-	defer sf.unregisterListener(l)
-
-	var closeOnce sync.Once
-	closeListener := func() { closeOnce.Do(func() { _ = l.Close() }) }
-	defer closeListener()
-	watchDone := make(chan struct{})
-	defer close(watchDone)
-	go func() {
-		select {
-		case <-ctx.Done():
-			closeListener()
-		case <-watchDone:
-		}
-	}()
-
-	var tempDelay time.Duration
-	for {
-		conn, err := sf.acceptWithBackoff(l, &tempDelay)
-		if err != nil {
-			if ctx.Err() != nil {
-				cancelConns()
-				return ctx.Err()
-			}
-			if sf.inShutdown.Load() {
-				// Graceful shutdown: stop accepting but let active
-				// connections finish; Shutdown cancels connCtx after draining.
-				return ErrServerClosed
-			}
-			cancelConns()
-			return err
-		}
-		if conn == nil {
-			if ctx.Err() != nil {
-				cancelConns()
-				return ctx.Err()
-			}
-			continue
-		}
-		tempDelay = 0
-		if !sf.admitConn(conn) {
-			continue
-		}
-		sf.onAcceptedConn(connCtx, conn)
-	}
-}
-
-func (sf *Server) registerListener(l net.Listener, cancelConns context.CancelFunc) {
-	sf.mu.Lock()
-	defer sf.mu.Unlock()
-	if sf.listeners == nil {
-		sf.listeners = make(map[net.Listener]context.CancelFunc)
-	}
-	sf.listeners[l] = cancelConns
-}
-
-func (sf *Server) unregisterListener(l net.Listener) {
-	sf.mu.Lock()
-	defer sf.mu.Unlock()
-	delete(sf.listeners, l)
-}
-
-// closeListeners closes every tracked listener; when cancelConns is true the
-// per-listener connection contexts are canceled too, killing active conns.
-func (sf *Server) closeListeners(cancelConns bool) error {
-	sf.mu.Lock()
-	defer sf.mu.Unlock()
-	var err error
-	for l, cancel := range sf.listeners {
-		if cerr := l.Close(); cerr != nil && err == nil {
-			err = cerr
-		}
-		if cancelConns {
-			cancel()
-		}
-	}
-	return err
-}
-
-// Close immediately closes all listeners and tears down every active
-// connection. For a graceful stop, use Shutdown.
-func (sf *Server) Close() error {
-	sf.inShutdown.Store(true)
-	return sf.closeListeners(true)
-}
-
-// Shutdown gracefully stops the server: it closes all listeners so no new
-// connections are accepted, then polls until active connections drain or ctx
-// is done. If ctx expires first, Shutdown returns ctx.Err() with connections
-// still running; call Close to force them down.
-func (sf *Server) Shutdown(ctx context.Context) error {
-	if ctx == nil {
-		ctx = context.Background()
-	}
-	sf.inShutdown.Store(true)
-	closeErr := sf.closeListeners(false)
-
-	ticker := time.NewTicker(20 * time.Millisecond)
-	defer ticker.Stop()
-	for {
-		if sf.activeConns.Load() == 0 {
-			return closeErr
-		}
-		select {
-		case <-ctx.Done():
-			return ctx.Err()
-		case <-ticker.C:
-		}
-	}
-}
-
-func (sf *Server) acceptWithBackoff(l net.Listener, tempDelay *time.Duration) (net.Conn, error) {
-	conn, err := l.Accept()
-	if err == nil {
-		return conn, nil
-	}
-	var ne net.Error
-	if errors.As(err, &ne) && ne.Timeout() {
-		if *tempDelay == 0 {
-			*tempDelay = 5 * time.Millisecond
-		} else {
-			*tempDelay *= 2
-			if m := 1 * time.Second; *tempDelay > m {
-				*tempDelay = m
-			}
-		}
-		time.Sleep(*tempDelay)
-		return nil, nil
-	}
-	return nil, err
-}
-
-// admitConn applies pre-handshake admission control: the WithMaxConnections
-// cap and the WithConnectionRateLimit per-source limiter. Both checks are
-// O(1); rejected connections are closed without any SOCKS traffic. The active
-// connection counter is incremented synchronously by onAcceptedConn before
-// the next Accept, so the cap check is race-free.
-func (sf *Server) admitConn(conn net.Conn) bool {
-	if sf.maxConnections > 0 && sf.activeConns.Load() >= int64(sf.maxConnections) {
-		sf.rejectConn(conn, RejectMaxConnections)
-		return false
-	}
-	if sf.rateLimiter != nil && !sf.rateLimiter.allowConn(conn) {
-		sf.rejectConn(conn, RejectRateLimited)
-		return false
-	}
-	return true
-}
-
 func (sf *Server) rejectConn(conn net.Conn, reason RejectReason) {
 	remote := conn.RemoteAddr()
 	_ = conn.Close()
@@ -361,7 +261,7 @@ func (sf *Server) rejectConn(conn net.Conn, reason RejectReason) {
 	}
 }
 
-func (sf *Server) onAcceptedConn(ctx context.Context, conn net.Conn) {
+func (sf *Server) onAcceptedConn(ctx context.Context, conn net.Conn, state *listenerState, active int) {
 	if sf.tcpKeepAlivePeriod > 0 {
 		if tcp, ok := conn.(*net.TCPConn); ok {
 			_ = tcp.SetKeepAlive(true)
@@ -369,17 +269,23 @@ func (sf *Server) onAcceptedConn(ctx context.Context, conn net.Conn) {
 		}
 	}
 	connCtx := sf.decorateConnContext(ctx, conn)
-	cancelableCtx, cancel := context.WithCancel(connCtx)
+	cancelableCtx, cancel := connectionContext(ctx, connCtx)
+	var stopQueued func() bool
+	if sf.gPool != nil {
+		stopQueued = context.AfterFunc(cancelableCtx, func() { _ = conn.Close() })
+	}
 	sf.trackConnState(conn, StateNew)
 	if sf.metrics != nil {
 		sf.metrics.ConnAccepted()
 	}
-	active := sf.activeConns.Add(1)
 	if sf.logConnections && sf.logger != nil {
 		sf.logger.Infof("accepted %s -> %s (active=%d)", conn.RemoteAddr(), conn.LocalAddr(), active)
 	}
 	sf.goFunc(func() {
 		defer cancel()
+		if stopQueued != nil {
+			stopQueued()
+		}
 		sf.trackConnState(conn, StateActive)
 		if err := sf.ServeConnContext(cancelableCtx, conn); err != nil {
 			sf.logger.Errorf("server: %v", err)
@@ -388,7 +294,7 @@ func (sf *Server) onAcceptedConn(ctx context.Context, conn net.Conn) {
 		if sf.metrics != nil {
 			sf.metrics.ConnClosed()
 		}
-		active := sf.activeConns.Add(-1)
+		active := sf.releaseConn(state)
 		if sf.logConnections && sf.logger != nil {
 			sf.logger.Infof("closed %s -> %s (active=%d)", conn.RemoteAddr(), conn.LocalAddr(), active)
 		}
@@ -403,33 +309,33 @@ func (sf *Server) ServeConn(conn net.Conn) error {
 }
 
 // ServeConnContext is like ServeConn but binds the provided context to the connection lifecycle.
-func (sf *Server) ServeConnContext(ctx context.Context, conn net.Conn) error {
+func (sf *Server) ServeConnContext(ctx context.Context, conn net.Conn) (err error) {
 	if ctx == nil {
 		ctx = context.Background()
 	}
-	done := make(chan struct{})
-	go func() {
-		select {
-		case <-ctx.Done():
-			_ = conn.Close()
-		case <-done:
+	defer func() { _ = conn.Close() }()
+	if ctx.Done() != nil {
+		if err := ctx.Err(); err != nil {
+			return err
 		}
-	}()
-	defer func() {
-		close(done)
-		_ = conn.Close()
-	}()
+		stop := context.AfterFunc(ctx, func() { _ = conn.Close() })
+		defer func() {
+			if !stop() && err != nil {
+				err = ctx.Err()
+			}
+		}()
+	}
 
 	sf.applyHandshakeDeadline(conn)
 	if err := sf.tlsHandshakeIfAny(conn); err != nil {
 		return err
 	}
 
-	bufConn := newBufioReader(conn)
-	defer putBufioReader(bufConn)
+	bufConn := newConnReader(conn)
+	defer putConnReader(bufConn)
 	mr, err := protocol.ParseMethodRequest(bufConn)
-	if err != nil || mr.Ver != protocol.VersionSocks5 {
-		return protocol.ErrNotSupportVersion
+	if err != nil {
+		return fmt.Errorf("read method request: %w", err)
 	}
 
 	userAddr := ""
@@ -450,12 +356,18 @@ func (sf *Server) ServeConnContext(ctx context.Context, conn net.Conn) error {
 		}
 		return fmt.Errorf("failed to read destination address: %w", err)
 	}
-	if !sf.isCommandSupported(request.Command) {
+	if request.DstAddr.AddrType == protocol.ATYPDomain && request.DstAddr.FQDN == "" {
+		// A dialer reads an empty host as the proxy machine itself.
+		_ = SendReply(conn, protocol.RepHostUnreachable, nil)
+		return errors.New("empty destination domain name")
+	}
+	if sf.handlers[request.Command] == nil {
 		_ = SendReply(conn, protocol.RepCommandNotSupported, nil)
 		return fmt.Errorf("unrecognized command[%d]", request.Command)
 	}
 
 	sf.clearHandshakeDeadline(conn)
+	bufConn.direct = true
 	request.AuthContext = authContext
 	request.LocalAddr = conn.LocalAddr()
 	request.RemoteAddr = conn.RemoteAddr()
@@ -529,10 +441,6 @@ func (sf *Server) authenticate(conn io.Writer, bufConn io.Reader, userAddr strin
 	}
 	_, _ = conn.Write([]byte{protocol.VersionSocks5, protocol.MethodNoAcceptable})
 	return nil, protocol.ErrNoSupportedAuth
-}
-
-func (sf *Server) isCommandSupported(cmd byte) bool {
-	return cmd == protocol.CommandConnect || cmd == protocol.CommandBind || cmd == protocol.CommandAssociate
 }
 
 func (sf *Server) goFunc(f func()) {

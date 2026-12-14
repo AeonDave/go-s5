@@ -68,8 +68,6 @@ func startSocks5On(t *testing.T, laddr string, opts ...server.Option) (listen st
 		defer close(done)
 		_ = srv.Serve(ln)
 	}()
-	// small delay to ensure Serve has started
-	time.Sleep(10 * time.Millisecond)
 	return ln.Addr().String(), func() { _ = ln.Close(); <-done }
 }
 
@@ -79,6 +77,7 @@ func TestUDP_FQDN_FallbackOrder_IPv4Client(t *testing.T) {
 	t.Cleanup(rec.closePipe)
 
 	listen, stop := startSocks5(t,
+		server.WithResolver(alwaysFailResolver{}),
 		server.WithDialAndRequest(func(ctx context.Context, network, addr string, _ *handler.Request) (net.Conn, error) {
 			// Fail first attempt to force fallback
 			if rec.record(network) {
@@ -149,6 +148,7 @@ func TestUDP_FQDN_FallbackOrder_IPv6Client(t *testing.T) {
 
 	// Start server on IPv6 loopback so UDP bind will be IPv6
 	listen, stop := startSocks5On(t, "[::1]:0",
+		server.WithResolver(alwaysFailResolver{}),
 		server.WithDialAndRequest(func(ctx context.Context, network, addr string, _ *handler.Request) (net.Conn, error) {
 			if rec.record(network) {
 				return nil, fmt.Errorf("fail first attempt")

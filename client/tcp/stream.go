@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/AeonDave/go-s5/client/internal/logging"
+	"github.com/AeonDave/go-s5/internal/protocol"
 )
 
 // Stream wraps a TCP connection negotiated through a SOCKS proxy and offers
@@ -26,21 +27,14 @@ type Stream struct {
 // Option configures the Stream helper.
 type Option func(*Stream)
 
-const (
-	defaultRelayBufferSize   = 32 * 1024
-	defaultRelayActivityIdle = 5 * time.Second
-)
+const defaultRelayBufferSize = 32 * 1024
 
 // NewStream validates and wraps conn into a Stream helper.
 func NewStream(conn net.Conn, opts ...Option) (*Stream, error) {
 	if conn == nil {
 		return nil, errors.New("nil TCP connection")
 	}
-	s := &Stream{
-		conn:                 conn,
-		logger:               logging.NewNop(),
-		relayActivityTimeout: defaultRelayActivityIdle,
-	}
+	s := &Stream{conn: conn, logger: logging.NewNop()}
 	s.relayBufPool.New = func() any { return make([]byte, defaultRelayBufferSize) }
 	for _, opt := range opts {
 		if opt != nil {
@@ -76,9 +70,10 @@ func WithRelayBufferSize(size int) Option {
 	}
 }
 
-// WithRelayActivityTimeout overrides the idle timeout applied to reads and
-// writes while relaying. When set to zero or negative no deadlines are applied
-// beyond what the underlying connection already enforces.
+// WithRelayActivityTimeout ends Relay when a single read or write stalls for
+// longer than d. The default, like any nonpositive duration, lets idle tunnels
+// live and leaves existing deadlines in effect until the relay needs to
+// interrupt pending I/O.
 func WithRelayActivityTimeout(d time.Duration) Option {
 	return func(s *Stream) { s.relayActivityTimeout = d }
 }
@@ -153,14 +148,7 @@ func (s *Stream) WriteAll(b []byte) error {
 	if s == nil || s.conn == nil {
 		return errors.New("invalid TCP stream")
 	}
-	for len(b) > 0 {
-		n, err := s.conn.Write(b)
-		if err != nil {
-			return err
-		}
-		b = b[n:]
-	}
-	return nil
+	return protocol.WriteFrame(s.conn, b)
 }
 
 // WriteString writes string payload to the connection.
@@ -211,10 +199,11 @@ func (s *Stream) CopyFrom(src io.Reader) (int64, error) {
 	return io.Copy(s.conn, src)
 }
 
-// Relay proxies traffic bidirectionally between the stream and peer until the
-// context is done or either side errors. The first error encountered is
-// returned. Both connections have their deadlines forced to time.Now() when the
-// relay terminates to unblock pending operations.
+// Relay proxies traffic bidirectionally between the stream and peer. On EOF,
+// it half-closes the destination's write side and lets the reverse direction
+// finish; a destination that cannot half-close ends the relay instead. Cancellation or an I/O error ends the relay and forces both
+// connections' deadlines to expire; a connection that rejects that deadline is
+// closed to unblock pending I/O.
 func (s *Stream) Relay(ctx context.Context, peer net.Conn) error {
 	if s == nil || s.conn == nil {
 		return errors.New("invalid TCP stream")
@@ -223,74 +212,74 @@ func (s *Stream) Relay(ctx context.Context, peer net.Conn) error {
 		return errors.New("nil peer connection")
 	}
 
-	parentCtx := ctx
+	if err := ctx.Err(); err != nil {
+		return err
+	}
 	ctx, cancel := context.WithCancel(ctx)
 	defer cancel()
 
 	s.logger.Debugf("tcp relay: start %s <-> %s", safeAddr(s.conn.LocalAddr()), safeAddr(peer.RemoteAddr()))
 
+	var deadlines sync.Mutex
 	results := make(chan relayResult, 2)
-	var interruptOnce sync.Once
-	interrupt := func(reason string) {
-		interruptOnce.Do(func() {
-			s.logger.Debugf("tcp relay: interrupt (%s)", reason)
-			now := time.Now()
-			_ = s.conn.SetDeadline(now)
-			_ = peer.SetDeadline(now)
-			closeHalf(peer, true)
-			closeHalf(peer, false)
-			closeHalf(s.conn, true)
-			closeHalf(s.conn, false)
-		})
+	copyLeg := func(dst, src net.Conn, direction relayDirection) {
+		n, err := s.copyLoop(ctx, &deadlines, dst, src)
+		results <- relayResult{direction: direction, bytes: n, err: err}
 	}
+	go copyLeg(peer, s.conn, directionOutbound)
+	go copyLeg(s.conn, peer, directionInbound)
 
-	go s.copyLoop(ctx, results, peer, s.conn, directionOutbound)
-	go s.copyLoop(ctx, results, s.conn, peer, directionInbound)
+	var relayErr error
+	interrupted := false
+	done := ctx.Done()
+	interrupt := func(cause error) {
+		relayErr, interrupted = cause, true
+		done = nil // Wait only for copy results once interrupted.
+		cancel()
+		s.logger.Debugf("tcp relay: interrupt (%v)", cause)
 
-	var fatal []error
-	parentCanceled := false
+		// A refresh already in progress must finish before we expire the
+		// deadlines. Future refreshes will see the canceled context.
+		deadlines.Lock()
+		defer deadlines.Unlock()
+		now := time.Now()
+		for _, conn := range []net.Conn{s.conn, peer} {
+			if err := conn.SetDeadline(now); err != nil {
+				_ = conn.Close()
+			}
+		}
+	}
 
 	for completed := 0; completed < 2; {
 		select {
-		case <-parentCtx.Done():
-			if !parentCanceled {
-				parentCanceled = true
-				if err := parentCtx.Err(); err != nil {
-					fatal = append(fatal, err)
-					s.logger.Debugf("tcp relay: parent context done: %v", err)
-				}
-				interrupt("context cancellation")
-				cancel()
-			}
+		case <-done:
+			interrupt(ctx.Err())
 		case res := <-results:
 			completed++
+			if interrupted {
+				continue // Errors from interrupted I/O don't replace the cause.
+			}
+			if err := ctx.Err(); err != nil {
+				interrupt(err)
+				continue
+			}
+			// Without a half-close the other side never learns of this EOF
+			// and the reverse direction would wait forever: end the relay.
+			noHalfClose := errors.Is(res.err, errNoHalfClose)
+			if noHalfClose {
+				res.err = nil
+			}
 			s.logRelayResult(res)
-			switch {
-			case res.err == nil:
-				// noop
-			case errors.Is(res.err, io.EOF):
-				// Normal closure for that direction.
-			case errors.Is(res.err, context.Canceled):
-				// ignore derived cancellation triggered by interrupting the loop
-			default:
-				fatal = append(fatal, res.err)
-				cancel()
-				interrupt(string(res.direction))
+			if res.err != nil || noHalfClose {
+				interrupt(res.err)
 			}
 		}
 	}
-
-	if len(fatal) == 0 {
-		if parentCanceled {
-			return parentCtx.Err()
-		}
-		return nil
-	}
-	if len(fatal) == 1 {
-		return fatal[0]
-	}
-	return errors.Join(fatal...)
+	return relayErr
 }
+
+// errNoHalfClose reports a clean EOF that dst has no CloseWrite to pass on.
+var errNoHalfClose = errors.New("destination cannot half-close")
 
 type relayDirection string
 
@@ -305,67 +294,51 @@ type relayResult struct {
 	err       error
 }
 
-func (s *Stream) copyLoop(ctx context.Context, results chan<- relayResult, dst net.Conn, src net.Conn, direction relayDirection) {
+func (s *Stream) copyLoop(ctx context.Context, deadlines *sync.Mutex, dst, src net.Conn) (int64, error) {
 	buf := s.borrowRelayBuffer()
 	defer s.releaseRelayBuffer(buf)
 
 	var total int64
 	for {
-		if err := s.applyReadDeadline(src); err != nil {
-			results <- relayResult{direction: direction, bytes: total, err: err}
-			return
+		if err := s.refreshDeadline(ctx, deadlines, src.SetReadDeadline); err != nil {
+			return total, err
 		}
 		n, err := src.Read(buf)
 		if n > 0 {
-			if err := s.applyWriteDeadline(dst); err != nil {
-				results <- relayResult{direction: direction, bytes: total, err: err}
-				return
+			if err := s.refreshDeadline(ctx, deadlines, dst.SetWriteDeadline); err != nil {
+				return total, err
 			}
 			wn, werr := dst.Write(buf[:n])
 			total += int64(wn)
 			if werr != nil {
-				results <- relayResult{direction: direction, bytes: total, err: werr}
-				return
+				return total, werr
 			}
 			if wn != n {
-				results <- relayResult{direction: direction, bytes: total, err: io.ErrShortWrite}
-				return
+				return total, io.ErrShortWrite
 			}
+		}
+		if errors.Is(err, io.EOF) {
+			if cw, ok := dst.(interface{ CloseWrite() error }); ok {
+				return total, cw.CloseWrite()
+			}
+			return total, errNoHalfClose
 		}
 		if err != nil {
-			if ne, ok := err.(net.Error); ok && ne.Timeout() {
-				select {
-				case <-ctx.Done():
-					results <- relayResult{direction: direction, bytes: total, err: ctx.Err()}
-					return
-				default:
-					continue
-				}
-			}
-			results <- relayResult{direction: direction, bytes: total, err: err}
-			return
-		}
-		select {
-		case <-ctx.Done():
-			results <- relayResult{direction: direction, bytes: total, err: ctx.Err()}
-			return
-		default:
+			return total, err
 		}
 	}
 }
 
-func (s *Stream) applyReadDeadline(conn net.Conn) error {
-	if conn == nil || s.relayActivityTimeout <= 0 {
-		return nil
+func (s *Stream) refreshDeadline(ctx context.Context, deadlines *sync.Mutex, set func(time.Time) error) error {
+	if s.relayActivityTimeout <= 0 {
+		return ctx.Err()
 	}
-	return conn.SetReadDeadline(time.Now().Add(s.relayActivityTimeout))
-}
-
-func (s *Stream) applyWriteDeadline(conn net.Conn) error {
-	if conn == nil || s.relayActivityTimeout <= 0 {
-		return nil
+	deadlines.Lock()
+	defer deadlines.Unlock()
+	if err := ctx.Err(); err != nil {
+		return err
 	}
-	return conn.SetWriteDeadline(time.Now().Add(s.relayActivityTimeout))
+	return set(time.Now().Add(s.relayActivityTimeout))
 }
 
 func (s *Stream) borrowRelayBuffer() []byte {
@@ -388,30 +361,10 @@ func (s *Stream) releaseRelayBuffer(buf []byte) {
 }
 
 func (s *Stream) logRelayResult(res relayResult) {
-	switch {
-	case res.err == nil:
-		s.logger.Debugf("tcp relay: %s transferred %d bytes", res.direction, res.bytes)
-	case errors.Is(res.err, io.EOF):
+	if res.err == nil {
 		s.logger.Debugf("tcp relay: %s closed after %d bytes (EOF)", res.direction, res.bytes)
-	case errors.Is(res.err, context.Canceled):
-		s.logger.Debugf("tcp relay: %s canceled after %d bytes", res.direction, res.bytes)
-	default:
+	} else {
 		s.logger.Errorf("tcp relay: %s failed after %d bytes: %v", res.direction, res.bytes, res.err)
-	}
-}
-
-func closeHalf(conn net.Conn, write bool) {
-	if conn == nil {
-		return
-	}
-	if write {
-		if cw, ok := conn.(interface{ CloseWrite() error }); ok {
-			_ = cw.CloseWrite()
-		}
-		return
-	}
-	if cr, ok := conn.(interface{ CloseRead() error }); ok {
-		_ = cr.CloseRead()
 	}
 }
 

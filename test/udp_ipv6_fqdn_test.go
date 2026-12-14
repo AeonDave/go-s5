@@ -41,6 +41,7 @@ func TestUDP_FQDNTarget_IPv6Only(t *testing.T) {
 	}()
 
 	listen, stop := startSocks5(t,
+		server.WithResolver(staticResolver{ip: net.IPv6loopback}),
 		server.WithDialAndRequest(func(ctx context.Context, network, addr string, _ *handler.Request) (net.Conn, error) {
 			if network == "udp4" {
 				return nil, fmt.Errorf("unexpected ipv4 network for fqdn: %s", addr)

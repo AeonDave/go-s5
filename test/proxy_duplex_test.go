@@ -1,62 +1,39 @@
 package socks5_test
 
 import (
-	"bytes"
 	"io"
+	"net"
 	"testing"
 	"time"
 
-	_ "unsafe"
-
-	"github.com/AeonDave/go-s5/server"
+	"github.com/stretchr/testify/require"
 )
 
-//go:linkname proxyDuplex github.com/AeonDave/go-s5/server.(*Server).proxyDuplex
-func proxyDuplex(*server.Server, io.Writer, io.Reader, io.Writer, io.Reader) error
-
 func TestProxyDuplex_WaitsForBothDirections(t *testing.T) {
-	srv := server.New()
+	backend, err := net.Listen("tcp", "127.0.0.1:0")
+	require.NoError(t, err)
+	defer backend.Close()
+	client := connectThrough(t, startServer(t), backend.Addr().String())
+	defer client.Close()
+	peer, err := backend.Accept()
+	require.NoError(t, err)
+	defer peer.Close()
+	deadline := time.Now().Add(2 * time.Second)
+	require.NoError(t, client.SetDeadline(deadline))
+	require.NoError(t, peer.SetDeadline(deadline))
 
-	aSrcR, aSrcW := io.Pipe()
-	bSrcR, bSrcW := io.Pipe()
+	_, err = io.WriteString(client, "left")
+	require.NoError(t, err)
+	require.NoError(t, client.(*net.TCPConn).CloseWrite())
+	got, err := io.ReadAll(peer)
+	require.NoError(t, err)
+	require.Equal(t, "left", string(got))
 
-	var aDst bytes.Buffer
-	var bDst bytes.Buffer
-
-	done := make(chan error, 1)
-	go func() {
-		done <- proxyDuplex(srv, &aDst, aSrcR, &bDst, bSrcR)
-	}()
-
-	go func() {
-		_, _ = aSrcW.Write([]byte("left"))
-		_ = aSrcW.Close()
-	}()
-
-	select {
-	case err := <-done:
-		t.Fatalf("proxyDuplex returned before second leg finished: %v", err)
-	case <-time.After(50 * time.Millisecond):
-	}
-
-	go func() {
-		_, _ = bSrcW.Write([]byte("right"))
-		_ = bSrcW.Close()
-	}()
-
-	select {
-	case err := <-done:
-		if err != nil {
-			t.Fatalf("proxyDuplex error: %v", err)
-		}
-	case <-time.After(time.Second):
-		t.Fatal("proxyDuplex did not finish after second leg completed")
-	}
-
-	if got := aDst.String(); got != "left" {
-		t.Fatalf("unexpected left payload: %q", got)
-	}
-	if got := bDst.String(); got != "right" {
-		t.Fatalf("unexpected right payload: %q", got)
-	}
+	// Only send the response once the request EOF has crossed the tunnel.
+	_, err = io.WriteString(peer, "right")
+	require.NoError(t, err)
+	require.NoError(t, peer.(*net.TCPConn).CloseWrite())
+	got, err = io.ReadAll(client)
+	require.NoError(t, err)
+	require.Equal(t, "right", string(got))
 }

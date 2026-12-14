@@ -37,7 +37,7 @@ func FuzzParseDatagram(f *testing.F) {
 		if err != nil {
 			t.Fatalf("re-parse of encoded datagram failed: %v (input %x)", err, data)
 		}
-		if again.Frag != dg.Frag || again.DstAddr.AddrType != dg.DstAddr.AddrType ||
+		if again.RSV != dg.RSV || again.Frag != dg.Frag || again.DstAddr.AddrType != dg.DstAddr.AddrType ||
 			again.DstAddr.Port != dg.DstAddr.Port || again.DstAddr.FQDN != dg.DstAddr.FQDN {
 			t.Fatalf("round trip mismatch: got %+v want %+v", again, dg)
 		}

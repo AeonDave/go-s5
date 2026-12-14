@@ -8,7 +8,8 @@ import (
 	"testing"
 	"time"
 
-	client "github.com/AeonDave/go-s5/client"
+	"github.com/AeonDave/go-s5/client"
+	"github.com/AeonDave/go-s5/client/udp"
 	server "github.com/AeonDave/go-s5/server"
 
 	"github.com/stretchr/testify/require"
@@ -19,6 +20,7 @@ func TestClientUDPAssociationPacketConn(t *testing.T) {
 	defer stopEcho()
 
 	socksAddr, stopS := startSocksServer(t,
+		server.WithResolver(alwaysFailResolver{}),
 		server.WithDial(func(ctx context.Context, network, addr string) (net.Conn, error) {
 			var d net.Dialer
 			if strings.HasPrefix(network, "udp") {
@@ -68,9 +70,9 @@ func TestClientUDPAssociationPacketConn(t *testing.T) {
 	require.Equal(t, payload, buf[:n])
 	require.Equal(t, longHost, dst.FQDN)
 
-	// The PacketConn wrapper should accept both client.UDPAddr and *net.UDPAddr.
+	// The PacketConn wrapper should accept both udp.Addr and *net.UDPAddr.
 	pc := assoc.PacketConn()
-	udpAddr, err := client.ParseUDPAddr(target)
+	udpAddr, err := udp.ParseAddr(target)
 	require.NoError(t, err)
 
 	payload2 := []byte("ping-two")
@@ -82,7 +84,7 @@ func TestClientUDPAssociationPacketConn(t *testing.T) {
 	require.NoError(t, err)
 	require.Equal(t, payload2, buf2[:n2])
 
-	sockAddr, ok := addr.(client.UDPAddr)
+	sockAddr, ok := addr.(udp.Addr)
 	require.True(t, ok)
 	require.Equal(t, longHost, sockAddr.AddrSpec.FQDN)
 
@@ -99,7 +101,7 @@ func TestClientUDPAssociationPacketConn(t *testing.T) {
 	require.NoError(t, err)
 	require.Equal(t, payload3, buf3[:n3])
 
-	sockAddr3, ok := addr3.(client.UDPAddr)
+	sockAddr3, ok := addr3.(udp.Addr)
 	require.True(t, ok)
 	require.Equal(t, hostIP.String(), sockAddr3.AddrSpec.IP.String())
 }

@@ -4,6 +4,7 @@ import (
 	"context"
 	"io"
 	"net"
+	"os"
 	"testing"
 	"time"
 
@@ -86,6 +87,32 @@ func dialViaCLIProxy(t *testing.T, proxyAddr, dest string) {
 	_, err = io.ReadFull(conn, buf)
 	require.NoError(t, err)
 	require.Equal(t, []byte("pong"), buf)
+}
+
+func TestRunDialSendResponse(t *testing.T) {
+	for _, timeout := range []string{"", "0s", "1s"} {
+		t.Run("timeout="+timeout, func(t *testing.T) {
+			backendAddr, stopBackend := startCLIBackend(t)
+			defer stopBackend()
+			listen, stop := startCLIServer(t)
+			defer stop()
+
+			output, err := os.CreateTemp(t.TempDir(), "stdout")
+			require.NoError(t, err)
+			defer output.Close()
+			original := os.Stdout
+			os.Stdout = output
+			defer func() { os.Stdout = original }()
+
+			err = runDial(dialOptions{socks: listen, dest: backendAddr.String(), send: "ping", ioTO: timeout})
+			require.NoError(t, err)
+			_, err = output.Seek(0, io.SeekStart)
+			require.NoError(t, err)
+			data, err := io.ReadAll(output)
+			require.NoError(t, err)
+			require.Equal(t, "pong", string(data))
+		})
+	}
 }
 
 func TestServerOptionsFromConfig_UpstreamDialer(t *testing.T) {

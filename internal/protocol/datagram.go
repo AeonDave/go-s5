@@ -35,7 +35,7 @@ func ParseDatagram(b []byte) (Datagram, error) {
 		return Datagram{}, errors.New(errDatagramTooShortMsg)
 	}
 
-	da := Datagram{RSV: 0, Frag: b[2], DstAddr: AddrSpec{AddrType: b[3]}}
+	da := Datagram{RSV: binary.BigEndian.Uint16(b[:2]), Frag: b[2], DstAddr: AddrSpec{AddrType: b[3]}}
 	headLen := datagramHeaderLen
 
 	switch da.DstAddr.AddrType {
@@ -73,74 +73,63 @@ func ParseDatagram(b []byte) (Datagram, error) {
 }
 
 func (sf *Datagram) Header() []byte {
-	return sf.buildBytes(false)
+	b, err := sf.appendHeader(nil)
+	if err != nil {
+		return nil
+	}
+	return b
+}
+
+// MarshalBinary returns the wire encoding of the datagram, or an error when
+// its destination cannot be represented by the address field.
+func (sf *Datagram) MarshalBinary() ([]byte, error) {
+	size, err := sf.DstAddr.wireSize()
+	if err != nil {
+		return nil, fmt.Errorf("invalid datagram destination: %w", err)
+	}
+	b := make([]byte, 0, 3+size+len(sf.Data))
+	b, err = sf.appendHeader(b)
+	if err != nil {
+		return nil, err
+	}
+	return append(b, sf.Data...), nil
 }
 
 func (sf *Datagram) Bytes() []byte {
-	return sf.buildBytes(true)
+	b, err := sf.MarshalBinary()
+	if err != nil {
+		return nil
+	}
+	return b
 }
 
-// WireSize returns the encoded length of the datagram (header + payload).
+// WireSize returns the encoded length of the datagram (header + payload), or
+// zero when the destination cannot be represented by the address field.
 func (sf *Datagram) WireSize() int {
-	length := 6 + len(sf.Data)
-	switch sf.DstAddr.AddrType {
-	case ATYPIPv4:
-		length += net.IPv4len
-	case ATYPIPv6:
-		length += net.IPv6len
-	case ATYPDomain:
-		length += 1 + len(sf.DstAddr.FQDN)
+	size, err := sf.DstAddr.wireSize()
+	if err != nil {
+		return 0
 	}
-	return length
+	return 3 + size + len(sf.Data)
 }
 
 // AppendBytes appends the wire encoding of the datagram (header + payload) to
 // dst and returns the extended slice, letting callers reuse staging buffers
-// instead of allocating per datagram.
+// instead of allocating per datagram. If the destination is invalid, dst is
+// returned unchanged.
 func (sf *Datagram) AppendBytes(dst []byte) []byte {
-	dst = append(dst, byte(sf.RSV>>8), byte(sf.RSV), sf.Frag, sf.DstAddr.AddrType)
-	switch sf.DstAddr.AddrType {
-	case ATYPIPv4:
-		dst = append(dst, sf.DstAddr.IP.To4()...)
-	case ATYPIPv6:
-		dst = append(dst, sf.DstAddr.IP.To16()...)
-	case ATYPDomain:
-		dst = append(dst, byte(len(sf.DstAddr.FQDN)))
-		dst = append(dst, sf.DstAddr.FQDN...)
-	default:
-		panic(fmt.Sprintf("invalid address type: %d", sf.DstAddr.AddrType))
+	var err error
+	dst, err = sf.appendHeader(dst)
+	if err != nil {
+		return dst
 	}
-	dst = append(dst, byte(sf.DstAddr.Port>>8), byte(sf.DstAddr.Port))
 	return append(dst, sf.Data...)
 }
 
-func (sf *Datagram) buildBytes(includeData bool) []byte {
-	var addr []byte
-	length := 6
-
-	switch sf.DstAddr.AddrType {
-	case ATYPIPv4:
-		length += net.IPv4len
-		addr = sf.DstAddr.IP.To4()
-	case ATYPIPv6:
-		length += net.IPv6len
-		addr = sf.DstAddr.IP.To16()
-	case ATYPDomain:
-		length += 1 + len(sf.DstAddr.FQDN)
-		addr = []byte(sf.DstAddr.FQDN)
-	default:
-		panic(fmt.Sprintf("invalid address type: %d", sf.DstAddr.AddrType))
+func (sf *Datagram) appendHeader(dst []byte) ([]byte, error) {
+	if _, err := sf.DstAddr.wireSize(); err != nil {
+		return dst, fmt.Errorf("invalid datagram destination: %w", err)
 	}
-
-	bs := make([]byte, 0, length+len(sf.Data))
-	bs = append(bs, byte(sf.RSV>>8), byte(sf.RSV), sf.Frag, sf.DstAddr.AddrType)
-	if sf.DstAddr.AddrType == ATYPDomain {
-		bs = append(bs, byte(len(sf.DstAddr.FQDN)))
-	}
-	bs = append(bs, addr...)
-	bs = append(bs, byte(sf.DstAddr.Port>>8), byte(sf.DstAddr.Port))
-	if includeData {
-		bs = append(bs, sf.Data...)
-	}
-	return bs
+	dst = append(dst, byte(sf.RSV>>8), byte(sf.RSV), sf.Frag)
+	return sf.DstAddr.appendWire(dst), nil
 }
